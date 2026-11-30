@@ -260,6 +260,8 @@ impl Document {
             table: None,
             shadow: None,
             effects: Default::default(),
+            connector: None,
+            anchors: None,
         };
         objects.insert(top - below_top, group);
         Some(id)
@@ -326,9 +328,10 @@ impl Document {
     /// else of each original's own layer.
     fn add_copies(&mut self, objects: &[Object], offset: Vec2, onto: Option<crate::LayerId>) -> Vec<ObjectId> {
         let mut new_ids = Vec::with_capacity(objects.len());
-        for obj in objects {
-            let mut copy = obj.clone();
-            self.renumber(&mut copy);
+        let mut copies = objects.to_vec();
+        let renumbered = self.renumber_all(&mut copies);
+        crate::connector::relink(&mut copies, &renumbered);
+        for mut copy in copies {
             copy.transform = Affine::translate(offset) * copy.transform;
             if let Some(layer) = onto {
                 copy.layer = layer;

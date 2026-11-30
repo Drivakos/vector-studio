@@ -804,7 +804,7 @@ impl VectorStudioApp {
                         page.guides.remove(i);
                     }
                     s.guide_selection = None;
-                } else if !tools::delete_selected_nodes(s) {
+                } else if !crate::connector_tool::delete_selected_anchor(s) && !tools::delete_selected_nodes(s) {
                     s.doc.delete_objects(&s.selection);
                     keep_surviving(s);
                 }
@@ -1369,6 +1369,7 @@ impl VectorStudioApp {
         s.doc.sync_clones();
         s.doc.sync_symbols();
         s.doc.sync_page_numbers();
+        s.doc.sync_connectors();
         // Effects first: a drop shadow falls from what they draw too.
         s.doc.sync_effects();
         s.doc.sync_shadows();

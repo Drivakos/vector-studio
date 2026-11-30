@@ -136,6 +136,8 @@ impl Document {
                     table: None,
                     shadow: None,
                     effects: Default::default(),
+                    connector: None,
+                    anchors: None,
                 };
                 // On top of the selection, so the new object shows.
                 self.active_page_mut().objects.insert(picked[last] + 1, obj);
@@ -217,6 +219,7 @@ impl Document {
                     shape: Shape::Curve { path: piece },
                     // PowerClip contents stay with the first piece.
                     contents: if k == 0 { template.contents.clone() } else { Vec::new() },
+                    connector: None,
                     ..template.clone()
                 };
                 let objects = &mut self.active_page_mut().objects;

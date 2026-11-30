@@ -410,12 +410,20 @@ pub struct Object {
     /// [`crate::effects`]).
     #[serde(default, skip_serializing_if = "crate::effects::Effects::is_empty")]
     pub effects: crate::effects::Effects,
+    /// A connector line: its path is routed between its ends, which can stay attached to
+    /// other objects (see [`crate::connector`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<crate::connector::Connector>,
+    /// Where connectors attach to this object, set with the Edit Anchor tool. `None` is
+    /// the default anchors (see [`Object::anchor_list`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchors: Option<Vec<crate::connector::Anchor>>,
 }
 
 impl Object {
     /// A plain, unlocked object on no particular layer, placed by `shape` alone.
     pub fn new(id: ObjectId, shape: Shape, style: Style) -> Self {
-        Self { id, name: None, shape, style, transform: Affine::IDENTITY, locked: false, layer: LayerId::default(), contents: Vec::new(), clone_of: None, frame: false, symbol: None, symmetry: None, perspective: None, table: None, shadow: None, effects: Default::default() }
+        Self { id, name: None, shape, style, transform: Affine::IDENTITY, locked: false, layer: LayerId::default(), contents: Vec::new(), clone_of: None, frame: false, symbol: None, symmetry: None, perspective: None, table: None, shadow: None, effects: Default::default(), connector: None, anchors: None }
     }
 
     /// Turn this object, or every member of this group, into curves. Locked objects
@@ -426,6 +434,8 @@ impl Object {
         }
         // A perspective, envelope or distortion becomes part of the curves.
         self.bake_warps();
+        // A connector stops following the objects it joins.
+        self.connector = None;
         match &mut self.shape {
             Shape::Curve { .. } | Shape::Image(_) => {}
             Shape::Group { children } => {
@@ -442,6 +452,7 @@ impl Object {
         !self.locked
             && (self.is_warped()
                 || self.effects.media.is_some()
+                || self.connector.is_some()
                 || match &self.shape {
                     Shape::Curve { .. } | Shape::Image(_) => false,
                     Shape::Group { children } => children.iter().any(Object::can_convert_to_curves),
@@ -460,6 +471,7 @@ impl Object {
                 shape if !self.contents.is_empty() => format!("PowerClip {}", shape.kind_label()),
                 shape if self.frame => format!("Empty PowerClip {}", shape.kind_label()),
                 shape if self.clone_of.is_some() => format!("Clone {}", shape.kind_label()),
+                _ if self.connector.is_some() => "Connector".into(),
                 shape => shape.kind_label().to_string(),
             },
         }
@@ -804,9 +816,8 @@ impl Document {
             .ok_or(DocumentError::PageOutOfRange(index))?
             .clone();
         copy.id = PageId(self.alloc_id());
-        for obj in &mut copy.objects {
-            self.renumber(obj);
-        }
+        let renumbered = self.renumber_all(&mut copy.objects);
+        crate::connector::relink(&mut copy.objects, &renumbered);
         self.pages.insert(index + 1, copy);
         self.active_page = index + 1;
         Ok(index + 1)
@@ -847,7 +858,7 @@ impl Document {
         let id = ObjectId(self.alloc_id());
         let page = self.active_page_mut();
         let layer = page.active_layer;
-        page.objects.push(Object { id, name: None, shape, style, transform: Affine::IDENTITY, locked: false, layer, contents: Vec::new(), clone_of: None, frame: false, symbol: None, symmetry: None, perspective: None, table: None, shadow: None, effects: Default::default() });
+        page.objects.push(Object { id, name: None, shape, style, transform: Affine::IDENTITY, locked: false, layer, contents: Vec::new(), clone_of: None, frame: false, symbol: None, symmetry: None, perspective: None, table: None, shadow: None, effects: Default::default(), connector: None, anchors: None });
         page.settle_layers();
         id
     }
@@ -869,6 +880,17 @@ impl Document {
         for content in &mut obj.contents {
             self.renumber(content);
         }
+    }
+
+    /// Give `objects` and everything in them fresh ids. Returns each old id's new one.
+    pub(crate) fn renumber_all(&mut self, objects: &mut [Object]) -> std::collections::HashMap<ObjectId, ObjectId> {
+        let mut map = std::collections::HashMap::new();
+        for obj in objects {
+            let old = obj.all_ids();
+            self.renumber(obj);
+            map.extend(old.into_iter().zip(obj.all_ids()));
+        }
+        map
     }
 
     pub(crate) fn alloc_object_id(&mut self) -> ObjectId {
