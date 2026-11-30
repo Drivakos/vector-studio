@@ -220,3 +220,38 @@ fn a_grouped_connector_follows_and_combine_keeps_the_combined_curve() {
     let r = combined.world_bounds();
     assert!(r.x0 < 201.0 && r.x1 > 499.0 && r.y1 > 399.0, "both outlines stay: {r:?}");
 }
+
+#[test]
+fn a_duplicated_group_keeps_its_connector_on_the_copied_boxes() {
+    let mut app = E2e::new();
+    app.draw_rect(100.0, 100.0, 200.0, 200.0);
+    app.draw_rect(400.0, 300.0, 500.0, 400.0);
+    app.click("Connector");
+    app.drag_doc((200.0, 150.0), (400.0, 350.0));
+    let original = *app.ids().last().unwrap();
+    app.pick_tool();
+    app.shortcut(Modifiers::COMMAND, Key::A);
+    app.shortcut(Modifiers::COMMAND, Key::G);
+    assert_eq!(app.objects().len(), 1, "one group");
+
+    app.shortcut(Modifiers::COMMAND, Key::D);
+    assert_eq!(app.objects().len(), 2, "the group and its copy");
+    app.click("Ungroup (⌘U)");
+    let members = app.selection();
+    assert_eq!(members.len(), 3, "the copy's boxes and connector");
+    let line = *members.iter().find(|id| object(&app, **id).connector.is_some()).expect("the copied connector");
+    let c = connector(&app, line);
+    assert!(members.contains(&c.start.object().unwrap()) && members.contains(&c.end.object().unwrap()), "on the copied boxes, not the originals");
+    let [dx, dy] = app.state().prefs.duplicate_offset;
+    let (s, e) = ends(&app, line);
+    assert!(near(s, Point::new(200.0 + dx, 150.0 + dy)) && near(e, Point::new(400.0 + dx, 350.0 + dy)), "{s:?} {e:?}");
+
+    // Moving a copied box moves the copied connector only.
+    let before = ends_anywhere(&app, original);
+    let box_b = c.end.object().unwrap();
+    let b = object(&app, box_b).world_bounds();
+    app.click_doc(700.0, 700.0);
+    app.drag_doc((b.center().x, b.y1), (b.center().x, b.y1 + 100.0));
+    assert!(near(ends(&app, line).1, Point::new(400.0 + dx, 450.0 + dy)), "{:?}", ends(&app, line));
+    assert_eq!(ends_anywhere(&app, original), before, "the original connector stays");
+}
