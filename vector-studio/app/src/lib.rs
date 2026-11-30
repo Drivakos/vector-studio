@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod chrome;
 pub mod color_ui;
 pub mod commands;
+pub mod connector_tool;
 pub mod dimensions;
 pub mod draw_perspective;
 pub mod dockers;

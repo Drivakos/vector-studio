@@ -272,15 +272,15 @@ pub fn release(state: &mut AppState, drag: EffectDrag, p: Point, tolerance: f64)
     }
 }
 
-const ACCENT: Color32 = Color32::from_rgb(0x1E, 0x6F, 0xD9);
+pub(crate) const ACCENT: Color32 = Color32::from_rgb(0x1E, 0x6F, 0xD9);
 
-fn node(painter: &egui::Painter, at: Pos2, filled: bool) {
+pub(crate) fn node(painter: &egui::Painter, at: Pos2, filled: bool) {
     let r = egui::Rect::from_center_size(at, egui::vec2(7.0, 7.0));
     painter.rect_filled(r, 0.0, if filled { ACCENT } else { Color32::WHITE });
     painter.rect_stroke(r, 0.0, Stroke::new(1.0, if filled { Color32::WHITE } else { Color32::BLACK }), egui::StrokeKind::Inside);
 }
 
-fn polyline(painter: &egui::Painter, path: &BezPath, screen: &impl Fn(Point) -> Pos2, stroke: Stroke) {
+pub(crate) fn polyline(painter: &egui::Painter, path: &BezPath, screen: &impl Fn(Point) -> Pos2, stroke: Stroke) {
     let mut points: Vec<Pos2> = Vec::new();
     vs_core::kurbo::flatten(path, 0.25, |el| match el {
         vs_core::kurbo::PathEl::MoveTo(p) => {

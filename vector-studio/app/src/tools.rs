@@ -87,6 +87,8 @@ enum Drag {
     Shadow { object: ObjectId, start: Point },
     /// The other effect tools.
     Effect(crate::effect_tools::EffectDrag),
+    /// Connector and Edit Anchor; `moved` once the pointer has gone past a click.
+    Connector { drag: crate::connector_tool::ConnectorDrag, press: Point, moved: bool },
     /// Freehand Pick: the loop drawn so far.
     Lasso { points: Vec<Point>, add: bool },
     NodeMarquee { start: Point, add: bool },
@@ -183,6 +185,8 @@ pub struct ToolState {
     pub effect: crate::effect_tools::EffectState,
     /// Artistic Media: the stroke new lines get.
     pub media: crate::media_tool::MediaSettings,
+    /// Connector and Edit Anchor.
+    pub connector: crate::connector_tool::ConnectorState,
     drag: Option<Drag>,
     pen: Option<PenPath>,
     /// 3-point tools: the first edge, waiting for the click that sets the third point.
@@ -266,6 +270,7 @@ pub fn is_implemented(tool: Tool) -> bool {
         || matches!(tool, Tool::Crop | Tool::Knife | Tool::VirtualSegmentDelete | Tool::Eraser)
         || tool == Tool::DropShadow
         || crate::effect_tools::is_effect_tool(tool)
+        || crate::connector_tool::is_connector_tool(tool)
         || is_brush(tool)
         || matches!(tool, Tool::TwoPointLine | Tool::Polyline | Tool::BSpline | Tool::Spiral | Tool::GraphPaper | Tool::Table)
         || is_three_point(tool)
@@ -497,6 +502,11 @@ fn press(state: &mut AppState, view: &View, p: Point, mods: egui::Modifiers, dou
         t if crate::effect_tools::is_effect_tool(t) => {
             if let Some(d) = crate::effect_tools::press(state, p, view.doc_len(HIT)) {
                 state.tools.drag = Some(Drag::Effect(d));
+            }
+        }
+        t if crate::connector_tool::is_connector_tool(t) => {
+            if let Some(drag) = crate::connector_tool::press(state, p, view.doc_len(HIT), double) {
+                state.tools.drag = Some(Drag::Connector { drag, press: p, moved: false });
             }
         }
         t if is_brush(t) => press_brush(state, view, p),
@@ -1189,6 +1199,11 @@ fn drag_to(state: &mut AppState, view: &View, p: Point, mods: egui::Modifiers) {
             crate::effect_tools::drag(state, &mut d, p, moved);
             Drag::Effect(d)
         }
+        Drag::Connector { drag, press, moved } => {
+            let moved = moved || view.screen_dist(press, p) > DRAG_START;
+            crate::connector_tool::drag(state, &drag, p, view.doc_len(HIT), moved);
+            Drag::Connector { drag, press, moved }
+        }
         Drag::FillVector { object, start } => {
             if view.screen_dist(start, p) > DRAG_START {
                 let end = snapper(state, view, &[]).point(p);
@@ -1337,6 +1352,10 @@ fn release(state: &mut AppState, view: &View, p: Point, mods: egui::Modifiers) {
     let Some(drag) = state.tools.drag.take() else { return };
     match drag {
         Drag::Effect(d) => crate::effect_tools::release(state, d, p, view.doc_len(HIT)),
+        Drag::Connector { drag, press, moved } => {
+            let moved = moved || view.screen_dist(press, p) > DRAG_START;
+            crate::connector_tool::release(state, drag, p, view.doc_len(HIT), moved);
+        }
         Drag::Marquee { start, add } => {
             let rect = kurbo::Rect::from_points(start, p);
             if view.screen_dist(start, p) <= DRAG_START {
@@ -1699,6 +1718,11 @@ pub fn draw_overlay(painter: &egui::Painter, state: &AppState, canvas: Rect) {
         _ => None,
     };
     crate::effect_tools::draw(painter, state, effect_drag, state.tools.pointer, |p| view.screen(p));
+    let connector_drag = match &state.tools.drag {
+        Some(Drag::Connector { drag, .. }) => Some(drag),
+        _ => None,
+    };
+    crate::connector_tool::draw(painter, state, connector_drag, state.tools.pointer, view.doc_len(HIT), |p| view.screen(p));
     let page = state.doc.active_page();
     let thin = Stroke::new(1.0, ACCENT);
     crate::text_tool::draw_frames(painter, state, |p| view.screen(p));
@@ -2142,6 +2166,7 @@ pub fn hint(state: &AppState) -> String {
         Tool::Knife => "Drag a line across objects to cut them in two".into(),
         Tool::DropShadow => "Drag from an object to cast its shadow there · Object > Clear Effect removes it".into(),
         t if crate::effect_tools::is_effect_tool(t) => crate::effect_tools::hint(state),
+        t if crate::connector_tool::is_connector_tool(t) => crate::connector_tool::hint(state),
         Tool::VirtualSegmentDelete => "Click a line to delete it up to where other lines cross it".into(),
         Tool::Eraser if state.has_selection() => "Drag over the selected objects to erase · size in the property bar".into(),
         Tool::Eraser => "Drag over objects to erase · size in the property bar".into(),
