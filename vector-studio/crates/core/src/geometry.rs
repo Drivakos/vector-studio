@@ -371,7 +371,7 @@ impl Object {
     /// A group whose members can be edited one by one in place: not a table, symbol,
     /// clone, symmetry group or a group reshaped by an effect (a perspective, envelope or
     /// distortion), whose members are laid out or drawn by something else.
-    fn opens(&self) -> bool {
+    pub(crate) fn opens(&self) -> bool {
         matches!(self.shape, Shape::Group { .. })
             && self.table.is_none()
             && self.symbol.is_none()

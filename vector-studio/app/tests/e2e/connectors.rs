@@ -148,3 +148,72 @@ fn edit_anchor_tool_moves_adds_and_deletes_anchors() {
     assert!(matches!(connector(&app, id).start, ConnectorEnd::Free { .. }));
     assert!(near(ends(&app, id).0, Point::new(200.0, 180.0)), "{:?}", ends(&app, id));
 }
+
+/// The first and last points of `id`, inside groups too.
+fn ends_anywhere(app: &E2e, id: ObjectId) -> (Point, Point) {
+    let (o, parent) = app.doc().active_page().find(id).expect("on the page");
+    let mut path = o.world_path();
+    path.apply_affine(parent);
+    let points: Vec<Point> = path.elements().iter().filter_map(PathEl::end_point).collect();
+    (points[0], *points.last().unwrap())
+}
+
+#[test]
+fn delete_with_edit_anchor_removes_the_anchor_not_a_guideline_selected_before() {
+    let mut app = E2e::new();
+    app.click("Rulers");
+    let ruler = egui::pos2(app.at(300.0, 0.0).x, app.state().canvas_rect.min.y - 10.0);
+    app.drag_screen(ruler, app.at(300.0, 500.0));
+    let a = app.draw_rect(100.0, 100.0, 200.0, 200.0);
+    app.menu(&["Edit", "Select All", "Guidelines"]);
+    assert_eq!(app.state().selected_guides(), vec![0]);
+
+    app.flyout_tool("Connector", "Edit Anchor");
+    app.click_doc(100.0, 120.0);
+    assert_eq!(app.selection(), vec![a]);
+    assert!(app.state().selected_guides().is_empty(), "picking an object drops the guideline selection");
+    app.click_doc(200.0, 150.0);
+    app.key(Key::Delete);
+    assert_eq!(object(&app, a).anchor_list().len(), 3, "the anchor goes");
+    assert_eq!(app.doc().active_page().guides.len(), 1, "the guideline stays");
+}
+
+#[test]
+fn a_grouped_connector_follows_and_combine_keeps_the_combined_curve() {
+    let mut app = E2e::new();
+    let a = app.draw_rect(100.0, 100.0, 200.0, 200.0);
+    app.draw_rect(400.0, 300.0, 500.0, 400.0);
+    app.click("Connector");
+    app.drag_doc((200.0, 150.0), (400.0, 350.0));
+    let id = *app.ids().last().unwrap();
+
+    // Group the connector with one box, then move the other box: the connector follows.
+    app.pick_tool();
+    app.click_doc(300.0, 250.0);
+    app.hold(Modifiers::SHIFT);
+    app.click_doc(100.0, 150.0);
+    app.release_mods();
+    assert_eq!(app.selection().len(), 2);
+    app.shortcut(Modifiers::COMMAND, Key::G);
+    assert_eq!(app.objects().len(), 2, "one group and the other box");
+    app.click_doc(700.0, 700.0);
+    app.drag_doc((450.0, 400.0), (450.0, 500.0));
+    assert!(near(ends_anywhere(&app, id).1, Point::new(400.0, 450.0)), "{:?}", ends_anywhere(&app, id));
+    assert!(near(ends_anywhere(&app, id).0, Point::new(200.0, 150.0)), "{:?}", ends_anywhere(&app, id));
+
+    // Combine a connector with a box: the result keeps both outlines.
+    app.shortcut(Modifiers::COMMAND, Key::Z);
+    app.shortcut(Modifiers::COMMAND, Key::Z);
+    assert_eq!(app.objects().len(), 3, "ungrouped again");
+    app.click_doc(300.0, 250.0);
+    app.hold(Modifiers::SHIFT);
+    app.click_doc(450.0, 400.0);
+    app.release_mods();
+    app.shortcut(Modifiers::COMMAND, Key::L);
+    assert_eq!(app.objects().len(), 2);
+    assert!(app.objects().iter().all(|o| o.connector.is_none()), "no connector left to route over it");
+    app.wait(0.1);
+    let combined = app.objects().iter().find(|o| o.id != a).unwrap();
+    let r = combined.world_bounds();
+    assert!(r.x0 < 201.0 && r.x1 > 499.0 && r.y1 > 399.0, "both outlines stay: {r:?}");
+}
