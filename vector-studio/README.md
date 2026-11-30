@@ -6,6 +6,18 @@ Native vector illustration app in Rust. Phase 1: draw, edit, save, reopen and ex
 
 Opening CorelDRAW files needs libcdr: `brew install libcdr`. Without it the app still builds, and says it cannot read them.
 
+### Windows 10/11
+
+`cargo run -p vector-studio` with the Rust MSVC toolchain. CI builds and lints every target on Windows and runs the unit tests; the end-to-end tests run on macOS only. What differs from macOS:
+
+| Area | On Windows |
+|---|---|
+| Menu bar | In the window (the native menu bar is macOS only) |
+| Fonts | `C:\Windows\Fonts` and the user's own fonts folder; the UI uses Segoe UI |
+| CMYK profiles | Listed from `C:\Windows\System32\spool\drivers\color`. Windows has no generic CMYK profile: CMYK PDF needs one picked in Document Options, and View > Proof Colors stays unavailable (it needs macOS's Generic CMYK profile) |
+| Printing | Not yet: File > Print uses CUPS (`lp`), which Windows lacks, so no printers are listed |
+| CorelDRAW files | Not yet: libcdr is found through Homebrew only |
+
 ```bash
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 cargo run -p vector-studio

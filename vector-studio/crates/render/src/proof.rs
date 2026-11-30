@@ -145,6 +145,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn colours_the_inks_cannot_print_change_and_others_barely_do() {
         let Some(proof) = Proof::system() else {
             panic!("{CMYK_PROFILE} is part of macOS");
@@ -158,6 +159,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn out_of_gamut_colours_show_in_the_warning_colour() {
         let magenta = Rgba::rgb(255, 0, 255);
         let path = Path::new(CMYK_PROFILE);
@@ -175,6 +177,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn intents_change_the_proof() {
         let path = Path::new(CMYK_PROFILE);
         let blue = Rgba::rgb(0, 0, 255);
