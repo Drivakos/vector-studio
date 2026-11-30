@@ -128,6 +128,7 @@ fn press_anchor(state: &mut AppState, p: Point, tolerance: f64, double: bool) ->
                 return None;
             }
             state.tools.connector.anchor = Some((id, index));
+            state.guide_selection = None;
             return Some(ConnectorDrag::Anchor { object: id, index });
         }
         if double && obj.hit(p, tolerance) {
@@ -139,6 +140,7 @@ fn press_anchor(state: &mut AppState, p: Point, tolerance: f64, double: bool) ->
     let hit = page.hit_test(p, tolerance).filter(|id| page.object(*id).is_some_and(|o| o.can_take_anchors()));
     state.selection = hit.into_iter().collect();
     state.marquee_selection = None;
+    state.guide_selection = None;
     state.tools.connector.anchor = None;
     None
 }
@@ -171,6 +173,7 @@ pub fn release(state: &mut AppState, drag: ConnectorDrag, p: Point, tolerance: f
         let page = state.doc.active_page();
         state.selection = page.hit_test(p, tolerance).filter(|id| page.object(*id).is_some_and(|o| o.connector.is_some())).into_iter().collect();
         state.marquee_selection = None;
+        state.guide_selection = None;
         return;
     }
     let end = state.doc.active_page().connector_end_at(p, tolerance * 2.0, None);
@@ -181,6 +184,7 @@ pub fn release(state: &mut AppState, drag: ConnectorDrag, p: Point, tolerance: f
     let id = state.doc.add_connector(Connector::new(s.kind, s.radius, start, end));
     state.selection = vec![id];
     state.marquee_selection = None;
+    state.guide_selection = None;
 }
 
 /// Delete removes the picked anchor. Returns whether it did.

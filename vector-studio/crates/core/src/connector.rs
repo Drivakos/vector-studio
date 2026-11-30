@@ -333,6 +333,33 @@ pub fn route(kind: ConnectorKind, radius: f64, a: (Point, Option<Vec2>), b: (Poi
     rounded(&points, if kind == ConnectorKind::Rounded { radius } else { 0.0 })
 }
 
+/// Every connector among `objects`, at the top or inside groups that open, with the
+/// transform that places it on the page; `parent` places `objects`.
+fn connectors(objects: &[Object], parent: Affine, out: &mut Vec<(ObjectId, Affine)>) {
+    for o in objects {
+        let t = parent * o.transform;
+        if o.connector.is_some() {
+            out.push((o.id, t));
+        }
+        if let Shape::Group { children } = &o.shape
+            && o.opens()
+        {
+            connectors(children, t, out);
+        }
+    }
+}
+
+/// `f` on each of `objects` and everything inside them.
+fn each_mut(objects: &mut [Object], f: &mut impl FnMut(&mut Object)) {
+    for o in objects {
+        f(o);
+        if let Shape::Group { children } = &mut o.shape {
+            each_mut(children, f);
+        }
+        each_mut(&mut o.contents, f);
+    }
+}
+
 impl Page {
     /// Where connector end `end` is on the page and which way it leaves, `transform`
     /// placing the connector. `None` for an end on an object no longer on the page.
@@ -356,16 +383,17 @@ impl Page {
         Some(path)
     }
 
-    /// Route each connector again; an end whose object is gone comes free where it was.
+    /// Route each connector again, those in groups too; an end whose object is gone comes
+    /// free where it was.
     fn sync_connectors(&mut self) {
         // Runs every frame: pages without connectors cost one pass.
-        if !self.objects.iter().any(|o| o.connector.is_some()) {
-            return;
-        }
+        let mut found = Vec::new();
+        connectors(&self.objects, Affine::IDENTITY, &mut found);
         let mut updates = Vec::new();
-        for (i, obj) in self.objects.iter().enumerate() {
+        for (id, transform) in found {
+            let Some((obj, _)) = self.find(id) else { continue };
             let Some(c) = &obj.connector else { continue };
-            if obj.transform.determinant().abs() < 1e-12 {
+            if transform.determinant().abs() < 1e-12 {
                 continue;
             }
             let mut c = c.clone();
@@ -374,16 +402,16 @@ impl Page {
                 _ => None,
             };
             for (end, at) in [(&mut c.start, ends.map(|e| e.0)), (&mut c.end, ends.map(|e| e.1))] {
-                if self.end_place(end, obj.transform).is_none() {
+                if self.end_place(end, transform).is_none() {
                     *end = ConnectorEnd::Free { at: at.unwrap_or_default() };
                 }
             }
-            if let Some(path) = self.connector_path(&c, obj.transform) {
-                updates.push((i, c, path));
+            if let Some(path) = self.connector_path(&c, transform) {
+                updates.push((id, c, path));
             }
         }
-        for (i, c, path) in updates {
-            let obj = &mut self.objects[i];
+        for (id, c, path) in updates {
+            let Some(obj) = self.find_mut(id) else { continue };
             if obj.connector.as_ref() != Some(&c) {
                 obj.connector = Some(c);
             }
@@ -430,21 +458,20 @@ impl Page {
 
     /// Point every connector end at anchor `old` of `object` to `new`, or free it.
     fn reanchor(&mut self, object: ObjectId, old: Anchor, new: Option<Anchor>) {
-        for o in &mut self.objects {
-            o.reanchor(object, old, new);
-        }
+        each_mut(&mut self.objects, &mut |o| o.reanchor(object, old, new));
     }
 }
 
-/// Keep connectors among `copies` attached to the objects copied with them (`map` takes
-/// each original id to its copy's); an end on an object not copied comes free where it is.
+/// Keep connectors among `copies`, and inside them, attached to the objects copied with
+/// them (`map` takes each original id to its copy's); an end on an object not copied comes
+/// free where it is.
 pub(crate) fn relink(copies: &mut [Object], map: &HashMap<ObjectId, ObjectId>) {
-    for copy in copies {
+    each_mut(copies, &mut |copy| {
         let ends = match &copy.shape {
             Shape::Curve { path } => path_ends(path),
             _ => None,
         };
-        let Some(c) = &mut copy.connector else { continue };
+        let Some(c) = &mut copy.connector else { return };
         for (end, at) in [(&mut c.start, ends.map(|e| e.0)), (&mut c.end, ends.map(|e| e.1))] {
             if let ConnectorEnd::Anchored { object, anchor } = *end {
                 *end = match map.get(&object) {
@@ -453,7 +480,7 @@ pub(crate) fn relink(copies: &mut [Object], map: &HashMap<ObjectId, ObjectId>) {
                 };
             }
         }
-    }
+    });
 }
 
 impl Document {
@@ -723,6 +750,59 @@ mod tests {
 
         let back: Document = serde_json::from_str(&serde_json::to_string(&doc).unwrap()).unwrap();
         assert_eq!(back.active_page().object(id).unwrap().connector, obj(&doc, id).connector);
+    }
+
+    /// The first and last points of `id`, inside groups too.
+    fn ends_anywhere(doc: &Document, id: ObjectId) -> (Point, Point) {
+        let (o, parent) = doc.active_page().find(id).unwrap();
+        let mut path = o.world_path();
+        path.apply_affine(parent);
+        path_ends(&path).unwrap()
+    }
+
+    #[test]
+    fn connectors_in_groups_follow_the_objects_they_join() {
+        let (mut doc, a, b, id) = joined(ConnectorKind::Straight);
+        let group = doc.group_objects(&[a, id]).unwrap();
+        doc.move_objects(&[b], Vec2::new(50.0, 0.0));
+        doc.sync_connectors();
+        assert!(near(ends_anywhere(&doc, id).1, Point::new(150.0, 80.0)), "{:?}", ends_anywhere(&doc, id));
+
+        // Moving the group takes the attached end along with its box.
+        doc.move_objects(&[group], Vec2::new(0.0, 10.0));
+        doc.sync_connectors();
+        assert!(near(ends_anywhere(&doc, id).0, Point::new(40.0, 30.0)), "{:?}", ends_anywhere(&doc, id));
+
+        // Editing an anchor reaches the connector in the group.
+        let (mut doc, a, _, id) = joined(ConnectorKind::Straight);
+        let spare = rect(&mut doc, 300.0, 300.0, 340.0, 340.0);
+        doc.group_objects(&[id, spare]).unwrap();
+        doc.move_anchor(a, 1, Point::new(41.0, 5.0));
+        assert!(near(ends_anywhere(&doc, id).0, Point::new(40.0, 5.0)), "{:?}", ends_anywhere(&doc, id));
+    }
+
+    #[test]
+    fn a_copied_group_keeps_its_connector_on_the_copies() {
+        let (mut doc, a, b, id) = joined(ConnectorKind::Straight);
+        let group = doc.group_objects(&[a, b, id]).unwrap();
+        let copy = doc.duplicate_objects(&[group], Vec2::new(0.0, 200.0))[0];
+        let members = doc.ungroup_objects(&[copy]);
+        doc.sync_connectors();
+        let c = members.iter().find_map(|m| obj(&doc, *m).connector.clone()).unwrap();
+        assert!(members.contains(&c.start.object().unwrap()) && members.contains(&c.end.object().unwrap()), "on the copied boxes");
+        let line = *members.iter().find(|m| obj(&doc, **m).connector.is_some()).unwrap();
+        assert_eq!(ends(&doc, line), (Point::new(40.0, 220.0), Point::new(100.0, 280.0)));
+    }
+
+    #[test]
+    fn combining_into_a_connector_keeps_the_combined_curve() {
+        let (mut doc, _, _, id) = joined(ConnectorKind::Straight);
+        let other = rect(&mut doc, 300.0, 300.0, 340.0, 340.0);
+        doc.combine_objects(&[id, other], id).unwrap();
+        doc.sync_connectors();
+        let o = obj(&doc, id);
+        assert!(o.connector.is_none(), "a plain curve now");
+        assert!(o.world_path().bounding_box().x1 >= 340.0 - 1e-9, "the other object's outline stays in it");
     }
 
     #[test]

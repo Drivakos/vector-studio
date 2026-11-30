@@ -250,6 +250,8 @@ pub(crate) fn make_curve(obj: &mut Object, path: BezPath) {
     obj.effects.envelope = None;
     obj.effects.distortion = None;
     obj.effects.mesh = None;
+    // A connector would be routed again over the new path.
+    obj.connector = None;
 }
 
 /// The object's style (its first member's, for a group) with any outline that scales with
