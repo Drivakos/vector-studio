@@ -335,11 +335,11 @@ pub fn route(kind: ConnectorKind, radius: f64, a: (Point, Option<Vec2>), b: (Poi
 
 /// Every connector among `objects`, at the top or inside groups that open, with the
 /// transform that places it on the page; `parent` places `objects`.
-fn connectors(objects: &[Object], parent: Affine, out: &mut Vec<(ObjectId, Affine)>) {
+fn connectors<'a>(objects: &'a [Object], parent: Affine, out: &mut Vec<(&'a Object, Affine)>) {
     for o in objects {
         let t = parent * o.transform;
         if o.connector.is_some() {
-            out.push((o.id, t));
+            out.push((o, t));
         }
         if let Shape::Group { children } = &o.shape
             && o.opens()
@@ -389,9 +389,9 @@ impl Page {
         // Runs every frame: pages without connectors cost one pass.
         let mut found = Vec::new();
         connectors(&self.objects, Affine::IDENTITY, &mut found);
+        // Only connectors whose route changed are looked up again, to write it back.
         let mut updates = Vec::new();
-        for (id, transform) in found {
-            let Some((obj, _)) = self.find(id) else { continue };
+        for (obj, transform) in found {
             let Some(c) = &obj.connector else { continue };
             if transform.determinant().abs() < 1e-12 {
                 continue;
@@ -406,8 +406,10 @@ impl Page {
                     *end = ConnectorEnd::Free { at: at.unwrap_or_default() };
                 }
             }
-            if let Some(path) = self.connector_path(&c, transform) {
-                updates.push((id, c, path));
+            if let Some(path) = self.connector_path(&c, transform)
+                && (obj.connector.as_ref() != Some(&c) || !matches!(&obj.shape, Shape::Curve { path: p } if *p == path))
+            {
+                updates.push((obj.id, c, path));
             }
         }
         for (id, c, path) in updates {
