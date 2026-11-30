@@ -201,16 +201,19 @@ fn a_grouped_connector_follows_and_combine_keeps_the_combined_curve() {
     assert!(near(ends_anywhere(&app, id).1, Point::new(400.0, 450.0)), "{:?}", ends_anywhere(&app, id));
     assert!(near(ends_anywhere(&app, id).0, Point::new(200.0, 150.0)), "{:?}", ends_anywhere(&app, id));
 
-    // Combine a connector with a box: the result keeps both outlines.
+    // Combine a box into a connector (picked last, so it is the target): the result
+    // keeps both outlines.
     app.shortcut(Modifiers::COMMAND, Key::Z);
     app.shortcut(Modifiers::COMMAND, Key::Z);
     assert_eq!(app.objects().len(), 3, "ungrouped again");
-    app.click_doc(300.0, 250.0);
-    app.hold(Modifiers::SHIFT);
     app.click_doc(450.0, 400.0);
+    app.hold(Modifiers::SHIFT);
+    app.click_doc(300.0, 250.0);
     app.release_mods();
+    assert_eq!(app.state().shaping_target(), Some(id), "the connector is the target");
     app.shortcut(Modifiers::COMMAND, Key::L);
     assert_eq!(app.objects().len(), 2);
+    assert!(app.ids().contains(&id), "combined into the connector");
     assert!(app.objects().iter().all(|o| o.connector.is_none()), "no connector left to route over it");
     app.wait(0.1);
     let combined = app.objects().iter().find(|o| o.id != a).unwrap();
