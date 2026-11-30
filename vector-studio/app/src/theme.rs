@@ -36,8 +36,12 @@ pub const DOCKER_WIDTH: f32 = 290.0;
 pub const DOCKER_HEADER: f32 = 32.0;
 pub const PAGE_NAV_HEIGHT: f32 = 26.0;
 
-/// The system UI font (SF Pro), so text matches native apps. Falls back to egui's font.
+/// The system UI font (SF Pro on macOS, Segoe UI on Windows), so text matches native
+/// apps. Falls back to egui's font.
+#[cfg(not(windows))]
 const SYSTEM_FONT: &str = "/System/Library/Fonts/SFNS.ttf";
+#[cfg(windows)]
+const SYSTEM_FONT: &str = r"C:\Windows\Fonts\segoeui.ttf";
 
 pub fn apply(ctx: &egui::Context) {
     match std::fs::read(SYSTEM_FONT) {

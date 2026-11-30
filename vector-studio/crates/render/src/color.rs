@@ -7,10 +7,19 @@ use lcms2::{ColorSpaceSignature, Flags, InfoType, Intent, Locale, PixelFormat, P
 use vs_core::{ColorSettings, RenderingIntent, Rgba};
 
 /// macOS's Generic CMYK profile: the one used when no other is chosen, or the chosen one
-/// can't be read.
+/// can't be read. Windows has no such profile, so there CMYK needs one picked in Document
+/// Options.
 pub const GENERIC_CMYK: &str = "/System/Library/ColorSync/Profiles/Generic CMYK Profile.icc";
 
+/// The folder Windows keeps ICC profiles in.
+#[cfg(windows)]
+fn profile_folders() -> Vec<PathBuf> {
+    let windir = std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    vec![windir.join(r"System32\spool\drivers\color")]
+}
+
 /// Folders macOS keeps ICC profiles in, the system's first.
+#[cfg(not(windows))]
 fn profile_folders() -> Vec<PathBuf> {
     let mut out = vec![PathBuf::from("/System/Library/ColorSync/Profiles"), PathBuf::from("/Library/ColorSync/Profiles")];
     if let Some(home) = std::env::var_os("HOME") {
@@ -130,6 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn the_generic_profile_is_listed_and_named() {
         let profiles = cmyk_profiles();
         let generic = profiles.iter().find(|p| p.path == Path::new(GENERIC_CMYK)).expect("macOS has a Generic CMYK profile");
@@ -145,6 +155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn cmyk_conversions_follow_the_inks() {
         let cmyk = Cmyk::for_document(&ColorSettings::default()).expect("generic profile");
         assert_eq!(cmyk.cmyk(Rgba::WHITE), [0, 0, 0, 0], "white is no ink");

@@ -1255,6 +1255,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's Generic CMYK profile")]
     fn cmyk_pdfs_write_every_colour_as_inks_tied_to_the_profile() {
         let mut doc = sample();
         doc.background = Some(vs_core::Background { color: Rgba::rgb(250, 240, 200), print_and_export: true });

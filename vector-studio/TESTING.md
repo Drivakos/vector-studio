@@ -16,7 +16,7 @@ cargo test -p vector-studio --test e2e            # end-to-end only
 cargo test -p vector-studio --test e2e -- groups  # one area
 ```
 
-The end-to-end tests need a GPU (Metal on macOS). They run in about 20 seconds.
+The end-to-end tests need a GPU (Metal on macOS). They run in about 20 seconds. CI runs everything on macOS; on Windows it runs clippy over every target and the unit tests (`cargo test --workspace --lib`), since its runners have no GPU. Tests that need macOS's own files (the Generic CMYK profile) are marked `#[cfg_attr(not(target_os = "macos"), ignore = "…")]`.
 
 ## How the end-to-end tests work
 

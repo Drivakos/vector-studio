@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: vector-studio
+
+jobs:
+  macos:
+    name: macOS (clippy, all tests)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vector-studio
+      # CorelDRAW import; without it the .cdr tests skip themselves.
+      - run: brew install libcdr
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # End-to-end tests included: they render on the runner's Metal device.
+      - run: cargo test --workspace
+
+  windows:
+    name: Windows (clippy, unit tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vector-studio
+      # Builds every target, the end-to-end tests too, so they keep compiling on Windows.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Unit tests only: the end-to-end tests need a GPU, which Windows runners lack.
+      - run: cargo test --workspace --lib

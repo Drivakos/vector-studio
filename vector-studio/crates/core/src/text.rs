@@ -725,8 +725,32 @@ impl OutlinePen for Pen<'_> {
 
 const BUNDLED: &[u8] = epaint_default_fonts::UBUNTU_LIGHT;
 
-/// Folders scanned for system fonts.
-const FONT_DIRS: &[&str] = &["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts", "/usr/share/fonts"];
+/// Folders scanned for system fonts; `~/` is the user's home folder.
+#[cfg(not(windows))]
+const FONT_DIRS: &[&str] = &["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts", "/usr/share/fonts", "~/.local/share/fonts"];
+
+/// The system and per-user font folders, found from the environment.
+#[cfg(windows)]
+fn font_dirs() -> Vec<PathBuf> {
+    let windir = std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let mut dirs = vec![windir.join("Fonts")];
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(local).join(r"Microsoft\Windows\Fonts"));
+    }
+    dirs
+}
+
+#[cfg(not(windows))]
+fn font_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    FONT_DIRS
+        .iter()
+        .filter_map(|d| match d.strip_prefix("~/") {
+            Some(rest) => home.as_ref().map(|h| h.join(rest)),
+            None => Some(PathBuf::from(d)),
+        })
+        .collect()
+}
 
 #[derive(Clone)]
 enum Source {
@@ -840,14 +864,7 @@ impl Library {
 
 fn scan_system_fonts() -> Vec<Face> {
     let mut out = Vec::new();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let mut dirs: Vec<PathBuf> = FONT_DIRS
-        .iter()
-        .filter_map(|d| match d.strip_prefix("~/") {
-            Some(rest) => home.as_ref().map(|h| h.join(rest)),
-            None => Some(PathBuf::from(d)),
-        })
-        .collect();
+    let mut dirs = font_dirs();
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
