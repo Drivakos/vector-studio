@@ -1,9 +1,15 @@
 name: CI
 
+# Every pull request and push to main: clippy and tests on macOS, Windows and Linux.
+# A pushed tag vX.Y.Z also builds the app for each of them, once the tests pass, and
+# publishes a GitHub release with the three downloads. Pull requests from ci/ branches
+# build the downloads too (without publishing), so changes to packaging are checked.
+
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -56,3 +62,114 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Unit tests only: the end-to-end tests need a GPU, which Windows runners lack.
       - run: cargo test --workspace --lib
+
+  linux:
+    name: Linux (clippy, unit tests)
+    runs-on: ubuntu-latest
+    env:
+      LIBCDR_PREFIX: /usr
+      LIBREVENGE_PREFIX: /usr
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vector-studio
+      # CorelDRAW import, so the bridge to it keeps compiling on Linux.
+      - run: sudo apt-get update && sudo apt-get install -y libcdr-dev librevenge-dev
+      # Builds every target, the end-to-end tests too, so they keep compiling on Linux.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Unit tests only: the end-to-end tests need a GPU, which Linux runners lack.
+      - run: cargo test --workspace --lib
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: [macos, windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ci/'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-latest
+            asset: macos-arm64.zip
+          - name: Windows x86_64
+            os: windows-latest
+            asset: windows-x86_64.zip
+          - name: Linux x86_64
+            os: ubuntu-latest
+            asset: linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: vector-studio
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vector-studio
+          key: release
+
+      - name: Version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ $GITHUB_REF == refs/tags/v* && ${GITHUB_REF_NAME#v} != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ASSET=vector-studio-$version-${{ matrix.asset }}" >> "$GITHUB_ENV"
+
+      # libcdr (CorelDRAW import) is linked in and its libraries ship inside the download.
+      # Windows has no libcdr build for the MSVC toolchain, so its download can't open .cdr files.
+      - if: runner.os == 'macOS'
+        run: brew install libcdr
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcdr-dev librevenge-dev patchelf
+
+      - name: Build
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then export LIBCDR_PREFIX=/usr LIBREVENGE_PREFIX=/usr; fi
+          # Room in the binary's header for the bundled libraries' load paths.
+          if [[ $RUNNER_OS == macOS ]]; then export RUSTFLAGS="-C link-arg=-Wl,-headerpad_max_install_names"; fi
+          cargo build --release --locked -p vector-studio
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          case $RUNNER_OS in
+            macOS) ../.github/scripts/package-macos.sh target/release/vector-studio "$VERSION" "dist/$ASSET" ;;
+            Linux) ../.github/scripts/package-linux.sh target/release/vector-studio "dist/$ASSET" ;;
+            Windows) 7z a "dist/$ASSET" ./target/release/vector-studio.exe ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: vector-studio/dist/${{ env.ASSET }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Vector Studio ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
