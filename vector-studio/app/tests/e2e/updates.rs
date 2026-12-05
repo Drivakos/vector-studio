@@ -149,3 +149,13 @@ fn an_update_downloaded_during_full_screen_preview_installs_on_quit() {
     app.close_window();
     assert_eq!(app.script.borrow().updates.applied, [false]);
 }
+
+#[test]
+fn a_download_that_finishes_as_the_app_quits_still_installs() {
+    let mut app = E2e::installed([]);
+    // Both news arrive at once, in the frame that handles the close.
+    let downloading = UpdateEvent::Downloading { version: "9.9.9".to_owned() };
+    app.script.borrow_mut().updates.results.extend([downloading, ready("9.9.9")]);
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [false]);
+}

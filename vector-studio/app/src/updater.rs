@@ -217,7 +217,8 @@ pub fn poll(ctx: &egui::Context, state: &mut AppState) {
         }
     }
 
-    if state.update.checking
+    // Every message waiting, so a download that finished just as the app quits is not missed.
+    while state.update.checking
         && let Some(event) = state.updater.poll()
     {
         // The title bar was drawn before the result came in: draw it again.
