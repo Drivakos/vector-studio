@@ -8,5 +8,5 @@ license.workspace = true
 kurbo.workspace = true
 vello = "0.12"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-vs-core = { version = "0.1.0", path = "../core" }
+vs-core = { path = "../core" }
 lcms2 = "6.2.0"
