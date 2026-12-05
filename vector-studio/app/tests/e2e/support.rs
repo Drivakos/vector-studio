@@ -53,6 +53,8 @@ pub struct UpdateScript {
     pub checks: usize,
     /// Each install asked for: whether the app was to open again afterwards.
     pub applied: Vec<bool>,
+    /// When set, installing fails with this error.
+    pub apply_error: Option<String>,
 }
 
 struct ScriptedDialogs(Rc<RefCell<Script>>);
@@ -137,8 +139,9 @@ impl Updater for ScriptedUpdater {
     }
 
     fn apply_after_exit(&mut self, restart: bool) -> Result<(), String> {
-        self.script.borrow_mut().updates.applied.push(restart);
-        Ok(())
+        let mut s = self.script.borrow_mut();
+        s.updates.applied.push(restart);
+        s.updates.apply_error.clone().map_or(Ok(()), Err)
     }
 }
 

@@ -1435,9 +1435,15 @@ impl VectorStudioApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             if files::confirm_discard(s) {
-                s.close_confirmed = true;
-                crate::updater::before_exit(s, restart);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                match crate::updater::before_exit(s, restart) {
+                    // Restarting was the point: stay open and say why.
+                    Err(e) if restart => s.dialogs.error("Could not install the update", &e),
+                    // Quitting goes ahead; the next launch's check finds the update again.
+                    _ => {
+                        s.close_confirmed = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
             }
         }
     }
@@ -1495,6 +1501,7 @@ impl eframe::App for VectorStudioApp {
                         crate::canvas::preview_ui(ui, &mut self.state, canvas);
                     }
                 });
+            crate::updater::poll(&ctx, &mut self.state);
             self.settle(&ctx);
             return;
         }

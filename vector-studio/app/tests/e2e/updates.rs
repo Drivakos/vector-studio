@@ -116,3 +116,31 @@ fn a_copy_that_was_not_installed_cannot_update() {
     assert!(app.menu_enabled(&CHECK));
     assert!(app.menu_enabled(&AUTOMATIC));
 }
+
+#[test]
+fn a_failed_restart_says_why_and_keeps_the_app_open() {
+    let mut app = E2e::installed([ready("9.9.9")]);
+    app.script.borrow_mut().updates.apply_error = Some("the disk is full".to_owned());
+
+    app.click("Restart to update");
+    assert_eq!(app.script.borrow().errors, ["Could not install the update: the disk is full"]);
+    assert!(app.exists("Restart to update"), "still open, with the update still waiting");
+
+    // Quitting tries again, quietly, and closes whatever happens.
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [true, false]);
+    assert_eq!(app.script.borrow().errors.len(), 1, "no message on the way out");
+}
+
+#[test]
+fn an_update_downloaded_during_full_screen_preview_installs_on_quit() {
+    // The launch check is still running when the preview starts.
+    let mut app = E2e::installed([]);
+    app.menu(&["View", "Full-Screen Preview"]);
+    assert!(app.state().preview.is_some());
+
+    app.script.borrow_mut().updates.results.push_back(ready("9.9.9"));
+    app.run();
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [false]);
+}

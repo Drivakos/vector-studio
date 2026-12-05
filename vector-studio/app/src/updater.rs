@@ -6,6 +6,7 @@
 //! Only installed copies update; a `cargo run` build has the update items disabled.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use crate::app::AppState;
 
@@ -13,6 +14,9 @@ use crate::app::AppState;
 pub const REPO_URL: &str = "https://github.com/Drivakos/vector-studio";
 /// The Software Update window's title.
 pub const WINDOW: &str = "Software Update";
+/// A check or download that sends nothing for this long has stalled: it counts as failed,
+/// so the person can try again. Velopack's GitHub source sets no HTTP timeout of its own.
+pub const STALL: Duration = Duration::from_secs(120);
 
 /// What a check in the background found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,13 +43,40 @@ pub trait Updater {
     fn apply_after_exit(&mut self, restart: bool) -> Result<(), String>;
 }
 
-type CheckResult = Result<Option<velopack::UpdateInfo>, String>;
+/// A check running in the background, and when it was last heard from.
+struct Pending<T> {
+    done: Receiver<Result<T, String>>,
+    /// Download progress, in percent: each step shows the download is still moving.
+    progress: Receiver<i16>,
+    last_heard: Instant,
+}
+
+impl<T> Pending<T> {
+    fn new(done: Receiver<Result<T, String>>, progress: Receiver<i16>, now: Instant) -> Self {
+        Self { done, progress, last_heard: now }
+    }
+
+    /// The result, once it is in. A check that stopped, or stalled for [`STALL`], failed.
+    fn poll(&mut self, now: Instant) -> Option<Result<T, String>> {
+        if self.progress.try_iter().count() > 0 {
+            self.last_heard = now;
+        }
+        match self.done.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Disconnected) => Some(Err("the update check stopped".to_owned())),
+            Err(TryRecvError::Empty) if now.duration_since(self.last_heard) >= STALL => {
+                Some(Err(format!("no answer from the update server in {} seconds", STALL.as_secs())))
+            }
+            Err(TryRecvError::Empty) => None,
+        }
+    }
+}
 
 /// Updates through Velopack's update manager, from [`REPO_URL`]'s releases.
 pub struct VelopackUpdater {
     /// None when this copy was not installed.
     manager: Option<velopack::UpdateManager>,
-    pending: Option<Receiver<CheckResult>>,
+    pending: Option<Pending<Option<velopack::UpdateInfo>>>,
     ready: Option<velopack::UpdateInfo>,
 }
 
@@ -77,12 +108,13 @@ impl Updater for VelopackUpdater {
             return;
         }
         let (tx, rx) = mpsc::channel();
+        let (progress_tx, progress_rx) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let result = (|| {
                 match manager.check_for_updates().map_err(|e| e.to_string())? {
                     velopack::UpdateCheck::UpdateAvailable(info) => {
-                        manager.download_updates(&info, None).map_err(|e| e.to_string())?;
+                        manager.download_updates(&info, Some(progress_tx)).map_err(|e| e.to_string())?;
                         Ok(Some(*info))
                     }
                     velopack::UpdateCheck::NoUpdateAvailable | velopack::UpdateCheck::RemoteIsEmpty => Ok(None),
@@ -91,16 +123,12 @@ impl Updater for VelopackUpdater {
             let _ = tx.send(result);
             ctx.request_repaint();
         });
-        self.pending = Some(rx);
+        // A stalled thread is left to finish or fail on its own; its answer is no longer wanted.
+        self.pending = Some(Pending::new(rx, progress_rx, Instant::now()));
     }
 
     fn poll(&mut self) -> Option<UpdateEvent> {
-        let rx = self.pending.as_ref()?;
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err("the update check stopped".to_owned()),
-        };
+        let result = self.pending.as_mut()?.poll(Instant::now())?;
         self.pending = None;
         Some(match result {
             Ok(Some(info)) => {
@@ -154,6 +182,15 @@ pub fn check_now(state: &mut AppState, ctx: &egui::Context) {
 
 /// Each frame: the launch check, results coming in, and the Software Update window.
 pub fn frame(ctx: &egui::Context, state: &mut AppState) {
+    poll(ctx, state);
+    if state.update.window {
+        window(ctx, state);
+    }
+}
+
+/// The launch check and results coming in, without the window: also run in Full-Screen
+/// Preview, so an update downloaded there still installs on quit.
+pub fn poll(ctx: &egui::Context, state: &mut AppState) {
     if !state.update.launched {
         state.update.launched = true;
         if state.prefs.check_updates && state.updater.can_update() {
@@ -175,9 +212,9 @@ pub fn frame(ctx: &egui::Context, state: &mut AppState) {
         }
         state.update.last = Some(event);
     }
-
-    if state.update.window {
-        window(ctx, state);
+    if state.update.checking {
+        // Look again now and then, so a stalled check is noticed without any input.
+        ctx.request_repaint_after(Duration::from_secs(5));
     }
 }
 
@@ -229,13 +266,12 @@ fn window(ctx: &egui::Context, state: &mut AppState) {
 }
 
 /// The app is about to close: install a downloaded update once it has, and open it again
-/// afterwards if `restart`.
-pub fn before_exit(state: &mut AppState, restart: bool) {
-    if state.update.ready.is_some()
-        && let Err(e) = state.updater.apply_after_exit(restart)
-    {
-        log::error!("could not install the update: {e}");
+/// afterwards if `restart`. An error means the update will not be installed.
+pub fn before_exit(state: &mut AppState, restart: bool) -> Result<(), String> {
+    if state.update.ready.is_none() {
+        return Ok(());
     }
+    state.updater.apply_after_exit(restart).inspect_err(|e| log::error!("could not install the update: {e}"))
 }
 
 #[cfg(test)]
@@ -249,5 +285,37 @@ mod tests {
         updater.start_check(&egui::Context::default());
         assert_eq!(updater.poll(), None, "no check was started");
         assert!(updater.apply_after_exit(false).is_err());
+    }
+
+    #[test]
+    fn a_check_that_goes_quiet_fails_and_download_progress_keeps_it_alive() {
+        let (done_tx, done) = mpsc::channel::<Result<u32, String>>();
+        let (progress_tx, progress) = mpsc::channel();
+        let start = Instant::now();
+        let mut pending = Pending::new(done, progress, start);
+        let almost = STALL - Duration::from_secs(1);
+
+        assert_eq!(pending.poll(start + almost), None, "still within the limit");
+        progress_tx.send(40).unwrap();
+        assert_eq!(pending.poll(start + almost), None, "progress restarts the clock...");
+        assert_eq!(pending.poll(start + almost + almost), None, "...so this is within it too");
+        let failed = pending.poll(start + almost + STALL).expect("stalled");
+        assert!(failed.unwrap_err().contains("no answer"), "fails");
+
+        let (done_tx2, done) = mpsc::channel();
+        let (_progress_tx, progress) = mpsc::channel();
+        let mut pending = Pending::new(done, progress, start);
+        done_tx2.send(Ok(7)).unwrap();
+        assert_eq!(pending.poll(start + STALL * 2), Some(Ok(7)), "a result in hand wins over the clock");
+        drop(done_tx);
+    }
+
+    #[test]
+    fn a_check_whose_thread_ended_without_an_answer_failed() {
+        let (done_tx, done) = mpsc::channel::<Result<u32, String>>();
+        let (_progress_tx, progress) = mpsc::channel();
+        let mut pending = Pending::new(done, progress, Instant::now());
+        drop(done_tx);
+        assert!(pending.poll(Instant::now()).is_some_and(|r| r.is_err()));
     }
 }
