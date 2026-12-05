@@ -99,12 +99,15 @@ jobs:
           - name: macOS arm64
             os: macos-latest
             channel: osx
+            runtime: osx-arm64
           - name: Windows x86_64
             os: windows-latest
             channel: win
+            runtime: win-x64
           - name: Linux x86_64
             os: ubuntu-latest
             channel: linux
+            runtime: linux-x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -172,21 +175,29 @@ jobs:
             --channel ${{ matrix.channel }} -o releases \
             || echo "::notice::No earlier release with updates for ${{ matrix.channel }}: no delta package"
 
-      # macOS: not signed with a Developer ID or notarized yet, so the first install needs
-      # Open Anyway in System Settings > Privacy & Security.
+      # macOS: vpk adds its updater to the .app, so it signs the bundle again afterwards: ad hoc
+      # ("-") until there is a Developer ID, with the hardened runtime and our entitlements. Not
+      # notarized yet, so the first install needs Open Anyway in System Settings > Privacy & Security.
       - name: Installer and update packages
         run: |
           case $RUNNER_OS in
-            macOS) icon=app/assets/icon/AppIcon.icns exe=vector-studio extra=() ;;
+            macOS) icon=app/assets/icon/AppIcon.icns exe=vector-studio
+                   extra=(--signAppIdentity - --signEntitlements ../.github/scripts/macos.entitlements) ;;
             Linux) icon=app/assets/icon/png/vector-studio-256.png exe=vector-studio extra=(--categories Graphics) ;;
             Windows) icon=app/assets/icon/vector-studio.ico exe=vector-studio.exe extra=() ;;
           esac
           vpk pack --packId VectorStudio --packVersion "$VERSION" --packTitle "Vector Studio" --packAuthors Drivakos \
             --packDir "$PACK_DIR" --mainExe "$exe" --icon "$icon" --channel ${{ matrix.channel }} \
+            --runtime ${{ matrix.runtime }} \
             -o releases "${extra[@]}"
           # Keep only what this release adds: the previous release's full package is already published.
           find releases -name '*.nupkg' ! -name "*-$VERSION-*" -print -delete
           ls -la releases
+          if [[ $RUNNER_OS == macOS ]]; then
+            # The .app inside the portable zip must carry a valid signature, or macOS calls it damaged.
+            mkdir -p check && ditto -x -k releases/VectorStudio-osx-Portable.zip check
+            codesign --verify --deep --strict --verbose=2 "check/Vector Studio.app"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

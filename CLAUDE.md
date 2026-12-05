@@ -17,9 +17,9 @@ Native vector illustration app in Rust (egui + Vello). macOS is the main platfor
    - **macOS**: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (end-to-end tests included, with libcdr installed).
    - **Windows**: the same clippy, which builds every target, and `cargo test --workspace --lib` (no GPU for the end-to-end tests).
    - **Linux** (Ubuntu): the same as Windows, with libcdr installed (`LIBCDR_PREFIX=/usr`, `LIBREVENGE_PREFIX=/usr`).
-   - **Package**: on `ci/` branch pull requests and version tags only, after the three above pass. Builds the macOS `.app` (zip), the Windows `.exe` (zip) and the Linux folder (tar.gz) with `.github/scripts/package-*.sh`. The macOS and Linux downloads carry libcdr's libraries; the Windows one has no CorelDRAW import.
+   - **Package**: on `ci/` branch pull requests and version tags only, after the three above pass. Builds the macOS `.app` and the Linux folder with `.github/scripts/package-*.sh`, then Velopack's `vpk` turns them and the Windows `.exe` into installers (`.pkg`, `Setup.exe`, AppImage), portable zips, update packages and update feeds. The macOS and Linux downloads carry libcdr's libraries; the Windows one has no CorelDRAW import. Keep `vpk`'s version in `ci.yml` equal to the `velopack` crate's in `app/Cargo.toml`.
 4. A pull request merges only when CI is green. The user merges.
 
 ## Releases
 
-A pushed tag `vX.Y.Z` publishes a GitHub release with the three downloads. The tag must equal `version` in `[workspace.package]` of `vector-studio/Cargo.toml`, or the package jobs fail and nothing is published. Bump the version in a pull request first, then tag the merge commit on `main`. Only tag or push a tag when the user asks.
+A pushed tag `vX.Y.Z` publishes a GitHub release with every platform's installers, update packages and update feeds. The tag must equal `version` in `[workspace.package]` of `vector-studio/Cargo.toml`, or the package jobs fail and nothing is published. Bump the version in a pull request first, then tag the merge commit on `main`. Only tag or push a tag when the user asks.

@@ -4,15 +4,19 @@ Native vector illustration app in Rust for macOS, Windows and Linux. Phase 1: dr
 
 ## Download
 
-Each [release](https://github.com/Drivakos/vector-studio/releases) has three downloads:
+Each [release](https://github.com/Drivakos/vector-studio/releases) has an installer and a portable copy for each platform.
 
 | Download | What it is |
 |---|---|
-| `vector-studio-<version>-macos-arm64.zip` | `Vector Studio.app` for Apple silicon, with libcdr inside, so CorelDRAW files open |
-| `vector-studio-<version>-windows-x86_64.zip` | `vector-studio.exe`. It cannot open CorelDRAW files (see Windows below) |
-| `vector-studio-<version>-linux-x86_64.tar.gz` | A `vector-studio` folder: the program and, in `lib/`, libcdr and the libraries it needs |
+| `VectorStudio-osx-Setup.pkg` | Installer for Apple silicon Macs. `Vector Studio.app` carries libcdr, so CorelDRAW files open |
+| `VectorStudio-osx-Portable.zip` | The same `.app`, to run from anywhere |
+| `VectorStudio-win-Setup.exe` | Installer for Windows 10/11 (x64). Installs for the current user, no administrator rights, with Start menu and desktop shortcuts. It cannot open CorelDRAW files (see Windows below) |
+| `VectorStudio-win-Portable.zip` | The same program, to run from a folder |
+| `VectorStudio.AppImage` | Linux (x86_64), with libcdr inside. Make it executable (`chmod +x`) and run it |
 
-The downloads are not signed. On macOS, right-click the app and choose Open the first time (or run `xattr -dr com.apple.quarantine "Vector Studio.app"`). On Windows, SmartScreen asks before the first run.
+The other files in a release (`*.nupkg`, `releases.*.json`, `assets.*.json`, `RELEASES*`) are the update packages and update feeds for installed copies.
+
+The downloads are not signed with a Developer ID or code-signing certificate yet. On macOS the installer is blocked the first time: open System Settings > Privacy & Security and choose Open Anyway. On Windows, SmartScreen asks before the first run.
 
 ## Run from source
 
@@ -64,9 +68,9 @@ CI publishes a release when a version tag is pushed:
 
 1. On a branch, set `version` in `[workspace.package]` of `Cargo.toml` to the new version (`0.2.0`), and merge it into `main` through a pull request.
 2. Switch to `main`, update it, then tag the merge commit and push the tag: `git checkout main && git pull --ff-only && git tag v0.2.0 && git push origin v0.2.0`.
-3. CI runs the tests on macOS, Windows and Linux, builds the three downloads, and publishes the release with notes generated from the merged pull requests. A tag that does not match the version in `Cargo.toml` fails the build and publishes nothing.
+3. CI runs the tests on macOS, Windows and Linux, builds the installers and update packages, and publishes the release with notes generated from the merged pull requests. A tag that does not match the version in `Cargo.toml` fails the build and publishes nothing.
 
-Packaging lives in `.github/scripts/`: `package-macos.sh` builds the `.app` and copies the Homebrew libraries libcdr needs into `Contents/Frameworks`; `package-linux.sh` copies them into `lib/`. Pull requests from `ci/` branches build the downloads too, without publishing, so packaging changes are checked before they merge.
+Packaging is [Velopack](https://velopack.io): `vpk` (a .NET tool, its version kept in step with the `velopack` crate) makes the installers, the update packages and one update feed per platform (channels `osx`, `win`, `linux`). Before packing, CI downloads the previous release's feed, so updates after the first ship as delta packages. What `vpk` packs comes from `.github/scripts/`: `package-macos.sh` builds the `.app` and copies the Homebrew libraries libcdr needs into `Contents/Frameworks`; `package-linux.sh` builds a folder with them in `lib/`. On macOS `vpk` signs the `.app` ad hoc with the hardened runtime and `macos.entitlements`, which lets it load those libraries. Pull requests from `ci/` branches build everything too, without publishing, so packaging changes are checked before they merge.
 
 ## Layout
 
