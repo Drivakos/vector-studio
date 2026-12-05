@@ -125,11 +125,13 @@ Names must be unique on screen, or a test cannot tell widgets apart.
 | Full-Screen Preview: F9 and the View menu, page pixels on black, no chrome, a key or a click ends it without acting | `view.rs` |
 | Page Sorter View: thumbnails (pixels), click to pick, drag to move a page, undo, double-click back to drawing | `pages.rs` |
 | View modes: Wireframe from the View menu (pixels: no fill, grey outline), Enhanced from the View Modes dropdown | `view.rs` |
+| Help > About: the version, and the app icon at 64 pt (black ground, white nib, orange collar in pixels) | `about.rs` |
 
 Not covered end to end:
 
 - **Window title:** the title bar is drawn as text without an accessible node. The tests check the unsaved state through `history.is_dirty()` instead.
 - **Restoring the layout on restart:** eframe storage is not available in the test harness. Unit tests in `dockers.rs` cover it.
+- **The window, Dock and taskbar icon, and the icons in the downloads:** they are drawn by the system outside the egui window. Unit tests in `icon.rs` check the bundled PNGs (square, and the macOS one keeps its margin); `package-macos.sh` and `package-linux.sh` copy the icon files in.
 - **The native macOS menu bar:** it is a system menu outside the egui window. It uses the same command table as the in-window menu that the tests drive. So its Quit item (no shortcut, which leaves Cmd+Q to Convert to Curves) is not covered by a test.
 
 ## Adding a feature

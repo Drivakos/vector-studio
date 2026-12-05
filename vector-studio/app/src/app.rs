@@ -425,6 +425,8 @@ pub struct VectorStudioApp {
     canvas_error: Option<String>,
     #[cfg(target_os = "macos")]
     native_menu: Option<crate::native_menu::NativeMenu>,
+    /// The app icon for the About box, uploaded the first time it opens.
+    about_icon: Option<egui::TextureHandle>,
 }
 
 impl VectorStudioApp {
@@ -472,6 +474,7 @@ impl VectorStudioApp {
             canvas_error,
             #[cfg(target_os = "macos")]
             native_menu,
+            about_icon: None,
         }
     }
 
@@ -1597,8 +1600,16 @@ impl eframe::App for VectorStudioApp {
                 .resizable(false)
                 .open(&mut self.state.show_about)
                 .show(&ctx, |ui| {
-                    ui.label(format!("Vector Studio {}", env!("CARGO_PKG_VERSION")));
-                    ui.label("Phase 1: drawing, editing, save/open and SVG/PNG/PDF export.");
+                    let icon = self.about_icon.get_or_insert_with(|| {
+                        ctx.load_texture("about-icon", crate::icon::image(), egui::TextureOptions::LINEAR)
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Image::new(&*icon).fit_to_exact_size(egui::vec2(64.0, 64.0)).alt_text("Vector Studio icon"));
+                        ui.vertical(|ui| {
+                            ui.label(format!("Vector Studio {}", env!("CARGO_PKG_VERSION")));
+                            ui.label("Phase 1: drawing, editing, save/open and SVG/PNG/PDF export.");
+                        });
+                    });
                 });
         }
     }

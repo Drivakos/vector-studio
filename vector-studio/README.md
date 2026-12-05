@@ -78,6 +78,7 @@ Packaging lives in `.github/scripts/`: `package-macos.sh` builds the `.app` and 
 | `app` | eframe/egui shell: native menu (macOS), title bar and toolbar, property bar, toolbox, dockers, palette, GPU canvas. A library (`src/lib.rs`) with a thin binary (`src/main.rs`), so the end-to-end tests can start it. File dialogs go through a `Dialogs` trait; custom widgets report accessible names (`src/a11y.rs`) |
 | `app/tests/e2e` | End-to-end tests: the whole app driven through its window (see [TESTING.md](TESTING.md)) |
 | `app/layout/workspace.json` | Every menu item. Ids without a `Command` render disabled |
+| `app/assets/icon` | The app icon: `icon.svg` (64 px and up) and `icon-small.svg` (32 px and below) are the masters; `cargo run -p vector-studio --example make_icons` renders them into `AppIcon.icns`, `vector-studio.ico` and `png/`, which are committed |
 
 ## What works
 

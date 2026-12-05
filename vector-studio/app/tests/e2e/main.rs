@@ -2,6 +2,7 @@
 //! input. One module per feature area; see `TESTING.md` for the map from features to tests.
 
 mod support;
+mod about;
 mod bitmaps;
 mod brushes;
 mod codes;
