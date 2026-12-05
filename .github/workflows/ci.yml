@@ -79,8 +79,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: vector-studio
-      # CorelDRAW import, so the bridge to it keeps compiling on Linux.
-      - run: sudo apt-get update && sudo apt-get install -y libcdr-dev librevenge-dev
+      # CorelDRAW import, so the bridge to it keeps compiling on Linux, and a font for the
+      # SVG text import tests (runners may have none).
+      - run: sudo apt-get update && sudo apt-get install -y libcdr-dev librevenge-dev fonts-dejavu-core
       # Builds every target, the end-to-end tests too, so they keep compiling on Linux.
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Unit tests only: the end-to-end tests need a GPU, which Linux runners lack.
