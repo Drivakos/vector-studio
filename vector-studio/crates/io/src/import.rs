@@ -1,6 +1,7 @@
 //! Import: SVG files become editable curves; PNG and JPEG files become bitmaps.
 
 use resvg::usvg;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use vs_core::kurbo::{Affine, BezPath, Point, Rect, Size};
@@ -39,16 +40,39 @@ pub(crate) fn svg_drawing(data: &[u8]) -> Result<(Size, Vec<Object>), IoError> {
     Ok((size, objects))
 }
 
-/// The system's fonts, loaded once.
+/// The fonts that stand for `sans-serif`, `serif` and `monospace`, most wanted first.
+/// fontdb maps them to the first of each (Arial, Times New Roman, Courier New) and drops
+/// text when that font is missing, as it usually is on Linux; the rest are common there.
+const SANS_SERIF: &[&str] = &["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", "Noto Sans", "Ubuntu", "Cantarell"];
+const SERIF: &[&str] = &["Times New Roman", "Times", "Liberation Serif", "DejaVu Serif", "Noto Serif"];
+const MONOSPACE: &[&str] = &["Courier New", "Courier", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Ubuntu Mono"];
+
+/// The system's fonts, loaded once, with the generic families set to installed fonts.
 fn system_fonts() -> Arc<usvg::fontdb::Database> {
     static FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
     FONTS
         .get_or_init(|| {
             let mut fonts = usvg::fontdb::Database::new();
             fonts.load_system_fonts();
+            let installed: BTreeSet<String> = fonts.faces().flat_map(|f| f.families.iter().map(|(name, _)| name.clone())).collect();
+            if let Some(family) = installed_family(SANS_SERIF, &installed) {
+                fonts.set_sans_serif_family(family);
+            }
+            if let Some(family) = installed_family(SERIF, &installed) {
+                fonts.set_serif_family(family);
+            }
+            if let Some(family) = installed_family(MONOSPACE, &installed) {
+                fonts.set_monospace_family(family);
+            }
             Arc::new(fonts)
         })
         .clone()
+}
+
+/// The first of `wanted` that is installed, else any installed family (text drawn in
+/// another font beats text left out), else `None` when there are no fonts at all.
+fn installed_family(wanted: &[&str], installed: &BTreeSet<String>) -> Option<String> {
+    wanted.iter().find(|w| installed.contains(**w)).map(|w| (*w).to_string()).or_else(|| installed.first().cloned())
 }
 
 /// Read a PNG or JPEG file as a bitmap object at 96 pixels per inch, its top-left corner
@@ -293,6 +317,19 @@ pub(crate) mod tests {
         assert_eq!(o.style.fill, Some(Fill::Solid(Rgba::rgb(255, 0, 0))));
         let outline = o.style.outline.as_ref().expect("outline");
         assert_eq!((outline.color, outline.width), (Rgba::rgb(0, 0, 255), 3.0));
+    }
+
+    #[test]
+    fn generic_families_go_to_an_installed_font() {
+        let installed = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<BTreeSet<_>>();
+        // fontdb's own choice wins when it is there (macOS, Windows).
+        assert_eq!(installed_family(SANS_SERIF, &installed(&["Arial", "DejaVu Sans"])).as_deref(), Some("Arial"));
+        // Linux: the first common font that is installed.
+        assert_eq!(installed_family(SANS_SERIF, &installed(&["DejaVu Sans", "Liberation Sans"])).as_deref(), Some("Liberation Sans"));
+        assert_eq!(installed_family(MONOSPACE, &installed(&["DejaVu Sans", "DejaVu Sans Mono"])).as_deref(), Some("DejaVu Sans Mono"));
+        // None of them: any installed font, so the text still comes in.
+        assert_eq!(installed_family(SERIF, &installed(&["Some Font"])).as_deref(), Some("Some Font"));
+        assert_eq!(installed_family(SERIF, &installed(&[])), None);
     }
 
     #[test]
