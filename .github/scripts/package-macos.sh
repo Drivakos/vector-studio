@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Wraps a release build in "Vector Studio.app" and zips it.
+# Wraps a release build in "Vector Studio.app", which vpk then turns into the .pkg installer
+# and the portable zip.
 # Every non-system library the binary loads (libcdr and what it pulls in from Homebrew)
 # is copied into Contents/Frameworks and relinked there, so the app runs without Homebrew.
 #
-# Usage: package-macos.sh <binary> <version> <out.zip>
+# Usage: package-macos.sh <binary> <version> <out dir>   (makes "<out dir>/Vector Studio.app")
 # The icon is vector-studio/app/assets/icon/AppIcon.icns, found from this script's folder.
 # The binary must be linked with -headerpad_max_install_names so its load paths can be rewritten.
 set -euo pipefail
 
 bin=$1 version=$2 out=$3
-work=$(mktemp -d)
-app="$work/Vector Studio.app"
+app="$out/Vector Studio.app"
+rm -rf "$app"
 frameworks="$app/Contents/Frameworks"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$frameworks"
 cp "$bin" "$app/Contents/MacOS/vector-studio"
@@ -81,6 +82,4 @@ if otool -L "$app/Contents/MacOS/vector-studio" "$frameworks"/* 2>/dev/null | gr
   exit 1
 fi
 
-rm -f "$out"
-ditto -c -k --keepParent "$app" "$out"
-echo "packaged $out with $(find "$frameworks" -type f | wc -l | tr -d " ") bundled libraries"
+echo "packaged $app with $(find "$frameworks" -type f | wc -l | tr -d " ") bundled libraries"

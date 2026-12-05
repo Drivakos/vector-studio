@@ -3,6 +3,9 @@
 use vector_studio::{Startup, VectorStudioApp};
 
 fn main() -> eframe::Result {
+    // First: when the installer or an update starts the app to run a hook, this does it and
+    // exits. In a build that was not installed (`cargo run`) it does nothing.
+    velopack::VelopackApp::build().run();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
     let options = eframe::NativeOptions {
