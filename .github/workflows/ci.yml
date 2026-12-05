@@ -1,9 +1,10 @@
 name: CI
 
 # Every pull request and push to main: clippy and tests on macOS, Windows and Linux.
-# A pushed tag vX.Y.Z also builds the app for each of them, once the tests pass, and
-# publishes a GitHub release with the three downloads. Pull requests from ci/ branches
-# build the downloads too (without publishing), so changes to packaging are checked.
+# A pushed tag vX.Y.Z also builds the installers and update packages for each of them with
+# Velopack, once the tests pass, and publishes them in one GitHub release, where the app
+# looks for updates. Pull requests from ci/ branches build them too (without publishing),
+# so changes to packaging are checked.
 
 on:
   pull_request:
@@ -97,13 +98,16 @@ jobs:
         include:
           - name: macOS arm64
             os: macos-latest
-            asset: macos-arm64.zip
+            channel: osx
+            runtime: osx-arm64
           - name: Windows x86_64
             os: windows-latest
-            asset: windows-x86_64.zip
+            channel: win
+            runtime: win-x64
           - name: Linux x86_64
             os: ubuntu-latest
-            asset: linux-x86_64.tar.gz
+            channel: linux
+            runtime: linux-x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -118,6 +122,12 @@ jobs:
         with:
           workspaces: vector-studio
           key: release
+      # vpk, Velopack's packaging tool, is a .NET tool. Keep its version in step with the
+      # velopack crate in app/Cargo.toml.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet tool install -g vpk --version 1.2.161
 
       - name: Version
         run: |
@@ -127,7 +137,6 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "ASSET=vector-studio-$version-${{ matrix.asset }}" >> "$GITHUB_ENV"
 
       # libcdr (CorelDRAW import) is linked in and its libraries ship inside the download.
       # Windows has no libcdr build for the MSVC toolchain, so its download can't open .cdr files.
@@ -143,19 +152,57 @@ jobs:
           if [[ $RUNNER_OS == macOS ]]; then export RUSTFLAGS="-C link-arg=-Wl,-headerpad_max_install_names"; fi
           cargo build --release --locked -p vector-studio
 
-      - name: Package
+      # What vpk packs: the .app on macOS, a folder elsewhere.
+      - name: Prepare
         run: |
           mkdir -p dist
           case $RUNNER_OS in
-            macOS) ../.github/scripts/package-macos.sh target/release/vector-studio "$VERSION" "dist/$ASSET" ;;
-            Linux) ../.github/scripts/package-linux.sh target/release/vector-studio "dist/$ASSET" ;;
-            Windows) 7z a "dist/$ASSET" ./target/release/vector-studio.exe ;;
+            macOS) ../.github/scripts/package-macos.sh target/release/vector-studio "$VERSION" dist
+                   echo "PACK_DIR=dist/Vector Studio.app" >> "$GITHUB_ENV" ;;
+            Linux) ../.github/scripts/package-linux.sh target/release/vector-studio dist
+                   echo "PACK_DIR=dist/vector-studio" >> "$GITHUB_ENV" ;;
+            Windows) mkdir -p dist/win && cp target/release/vector-studio.exe dist/win/
+                   echo "PACK_DIR=dist/win" >> "$GITHUB_ENV" ;;
           esac
+
+      # The last published release, so vpk can build a delta package (only what changed)
+      # and carry the update feed forward. None yet on the first release made with Velopack.
+      - name: Previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+            --channel ${{ matrix.channel }} -o releases \
+            || echo "::notice::No earlier release with updates for ${{ matrix.channel }}: no delta package"
+
+      # macOS: vpk adds its updater to the .app, so it signs the bundle again afterwards: ad hoc
+      # ("-") until there is a Developer ID, with the hardened runtime and our entitlements. Not
+      # notarized yet, so the first install needs Open Anyway in System Settings > Privacy & Security.
+      - name: Installer and update packages
+        run: |
+          case $RUNNER_OS in
+            macOS) icon=app/assets/icon/AppIcon.icns exe=vector-studio
+                   extra=(--signAppIdentity - --signEntitlements ../.github/scripts/macos.entitlements) ;;
+            Linux) icon=app/assets/icon/png/vector-studio-256.png exe=vector-studio extra=(--categories Graphics) ;;
+            Windows) icon=app/assets/icon/vector-studio.ico exe=vector-studio.exe extra=() ;;
+          esac
+          vpk pack --packId VectorStudio --packVersion "$VERSION" --packTitle "Vector Studio" --packAuthors Drivakos \
+            --packDir "$PACK_DIR" --mainExe "$exe" --icon "$icon" --channel ${{ matrix.channel }} \
+            --runtime ${{ matrix.runtime }} \
+            -o releases "${extra[@]}"
+          # Keep only what this release adds: the previous release's full package is already published.
+          find releases -name '*.nupkg' ! -name "*-$VERSION-*" -print -delete
+          ls -la releases
+          if [[ $RUNNER_OS == macOS ]]; then
+            # The .app inside the portable zip must carry a valid signature, or macOS calls it damaged.
+            mkdir -p check && ditto -x -k releases/VectorStudio-osx-Portable.zip check
+            codesign --verify --deep --strict --verbose=2 "check/Vector Studio.app"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ASSET }}
-          path: vector-studio/dist/${{ env.ASSET }}
+          name: vector-studio-${{ env.VERSION }}-${{ matrix.channel }}
+          path: vector-studio/releases/
           if-no-files-found: error
 
   release:
@@ -170,7 +217,11 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # One release holds all three platforms: their installers, their update packages and
+      # their update feeds (releases.<channel>.json), which the app reads to find updates.
       - working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Vector Studio ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: |
+          ls -la dist
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Vector Studio ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

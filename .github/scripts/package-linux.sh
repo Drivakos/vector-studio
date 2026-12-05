@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Puts a release build and the libraries it loads for CorelDRAW import (libcdr, librevenge,
-# ICU, lcms2) in one folder, with lib/ on the binary's search path, and tars it up.
+# ICU, lcms2) in one folder, with lib/ on the binary's search path. vpk turns it into the AppImage.
 # The C and C++ runtimes and the window-system libraries come from the user's system.
 #
-# Usage: package-linux.sh <binary> <out.tar.gz>
-# The icon goes in as vector-studio.png, from vector-studio/app/assets/icon/png/.
+# Usage: package-linux.sh <binary> <out dir>   (makes "<out dir>/vector-studio")
 set -euo pipefail
 
 bin=$1 out=$2
-work=$(mktemp -d)
-dir="$work/vector-studio"
+dir="$out/vector-studio"
+rm -rf "$dir"
 mkdir -p "$dir/lib"
 cp "$bin" "$dir/vector-studio"
-cp "$(dirname "$0")/../../vector-studio/app/assets/icon/png/vector-studio-256.png" "$dir/vector-studio.png"
 
 ldd "$bin" | awk '/=> \// {print $3}' | grep -E '/lib(cdr|revenge|icu|lcms2)[^/]*$' | while read -r lib; do
   cp -L "$lib" "$dir/lib/"
@@ -32,5 +30,4 @@ if ldd "$dir/vector-studio" | grep -E 'lib(cdr|revenge|icu|lcms2)' | grep -v "$d
   exit 1
 fi
 
-tar -C "$work" -czf "$out" vector-studio
-echo "packaged $out with $(find "$dir/lib" -type f | wc -l | tr -d " ") bundled libraries"
+echo "packaged $dir with $(find "$dir/lib" -type f | wc -l | tr -d " ") bundled libraries"
