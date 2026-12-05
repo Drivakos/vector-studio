@@ -134,7 +134,7 @@ impl Updater for ScriptedUpdater {
             return None;
         }
         let event = self.script.borrow_mut().updates.results.pop_front()?;
-        self.checking = false;
+        self.checking = matches!(event, UpdateEvent::Downloading { .. });
         Some(event)
     }
 

@@ -75,7 +75,12 @@ fn check_for_updates_shows_what_each_check_found() {
     app.menu(&CHECK);
     assert!(app.exists("Checking for updates…"));
     assert_eq!(app.script.borrow().updates.checks, 3);
-    // ...and finds an update.
+    // ...finds an update and downloads it...
+    app.script.borrow_mut().updates.results.push_back(UpdateEvent::Downloading { version: "9.9.9".to_owned() });
+    app.run();
+    assert!(app.exists("Downloading Vector Studio 9.9.9…"));
+    assert!(!app.exists("Restart to update"), "not before the download is done");
+    // ...which finishes.
     app.script.borrow_mut().updates.results.push_back(ready("9.9.9"));
     app.run();
     assert!(app.exists("Vector Studio 9.9.9 is ready to install."));
