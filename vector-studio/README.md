@@ -1,10 +1,30 @@
 # Vector Studio
 
-Native vector illustration app in Rust. Phase 1: draw, edit, save, reopen and export.
+Native vector illustration app in Rust for macOS, Windows and Linux. Phase 1: draw, edit, save, reopen and export.
 
-## Run
+## Download
 
-Opening CorelDRAW files needs libcdr: `brew install libcdr`. Without it the app still builds, and says it cannot read them.
+Each [release](https://github.com/Drivakos/vector-studio/releases) has three downloads:
+
+| Download | What it is |
+|---|---|
+| `vector-studio-<version>-macos-arm64.zip` | `Vector Studio.app` for Apple silicon, with libcdr inside, so CorelDRAW files open |
+| `vector-studio-<version>-windows-x86_64.zip` | `vector-studio.exe`. It cannot open CorelDRAW files (see Windows below) |
+| `vector-studio-<version>-linux-x86_64.tar.gz` | A `vector-studio` folder: the program and, in `lib/`, libcdr and the libraries it needs |
+
+The downloads are not signed. On macOS, right-click the app and choose Open the first time (or run `xattr -dr com.apple.quarantine "Vector Studio.app"`). On Windows, SmartScreen asks before the first run.
+
+## Run from source
+
+```bash
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+cargo run -p vector-studio
+cargo run -p vector-studio -- path/to/drawing.vstudio
+cargo test --workspace
+cargo run -p vs-io --example sample_logo -- /some/dir   # builds, saves, reopens and exports a sample
+```
+
+Opening CorelDRAW files needs libcdr: `brew install libcdr` on macOS. Without it the app still builds, and says it cannot read them. `crates/io/build.rs` finds it through Homebrew, or under `LIBCDR_PREFIX` and `LIBREVENGE_PREFIX` when they are set.
 
 ### Windows 10/11
 
@@ -16,15 +36,37 @@ Opening CorelDRAW files needs libcdr: `brew install libcdr`. Without it the app 
 | Fonts | `C:\Windows\Fonts` and the user's own fonts folder; the UI uses Segoe UI |
 | CMYK profiles | Listed from `C:\Windows\System32\spool\drivers\color`. Windows has no generic CMYK profile: CMYK PDF needs one picked in Document Options, and View > Proof Colors stays unavailable (it needs macOS's Generic CMYK profile) |
 | Printing | Not yet: File > Print uses CUPS (`lp`), which Windows lacks, so no printers are listed |
-| CorelDRAW files | Not yet: libcdr is found through Homebrew only |
+| CorelDRAW files | Not yet: libcdr has no build for the MSVC toolchain |
+| Templates folder | `%APPDATA%\Vector Studio\data\Templates` |
+
+### Linux
+
+`cargo run -p vector-studio` with the stable Rust toolchain; the window opens on X11 or Wayland. For CorelDRAW files, install libcdr and point the build at it:
 
 ```bash
-export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
-cargo run -p vector-studio
-cargo run -p vector-studio -- path/to/drawing.vstudio
-cargo test --workspace
-cargo run -p vs-io --example sample_logo -- /some/dir   # builds, saves, reopens and exports a sample
+sudo apt-get install libcdr-dev librevenge-dev
+LIBCDR_PREFIX=/usr LIBREVENGE_PREFIX=/usr cargo run -p vector-studio
 ```
+
+CI builds and lints every target on Linux and runs the unit tests; the end-to-end tests run on macOS only. What differs from macOS:
+
+| Area | On Linux |
+|---|---|
+| Menu bar | In the window (the native menu bar is macOS only) |
+| Fonts | `/usr/share/fonts` and `~/.local/share/fonts`; the UI uses egui's own font (SF Pro is macOS only) |
+| CMYK profiles | None are listed (only macOS's ColorSync folders are searched): CMYK PDF needs a profile file picked with Other… in Document Options, and View > Proof Colors stays unavailable (it needs macOS's Generic CMYK profile) |
+| Printing | Through CUPS (`lp`), when it is installed |
+| Templates folder | `$XDG_DATA_HOME/vectorstudio/Templates`, else `~/.local/share/vectorstudio/Templates` |
+
+## Releases
+
+CI publishes a release when a version tag is pushed:
+
+1. On a branch, set `version` in `[workspace.package]` of `Cargo.toml` to the new version (`0.2.0`), and merge it into `main` through a pull request.
+2. Tag that commit on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. CI runs the tests on macOS, Windows and Linux, builds the three downloads, and publishes the release with notes generated from the merged pull requests. A tag that does not match the version in `Cargo.toml` fails the build and publishes nothing.
+
+Packaging lives in `.github/scripts/`: `package-macos.sh` builds the `.app` and copies the Homebrew libraries libcdr needs into `Contents/Frameworks`; `package-linux.sh` copies them into `lib/`. Pull requests from `ci/` branches build the downloads too, without publishing, so packaging changes are checked before they merge.
 
 ## Layout
 
@@ -133,13 +175,13 @@ Phase 1 drawing:
 | Effects, shared | Every effect is kept as settings on its object, saved with the drawing, and what it draws is made again whenever the object or the settings change, so it follows moves and edits. Effects are drawn on the canvas and in SVG, PNG and PDF; what they draw is clicked with the object but is not snapped to or shaped. Envelope and distortion are drawn after the object's own shape (then any perspective); Convert to Curves bakes them in, and the Shape tool leaves an object they reshape to their tools. Object > Clear Effect removes every effect of the selection. Effects > Blend, Contour, Envelope and Extrude pick their tool (Lens and Bevel are not built). Not yet available: Copy Effect for these effects, the Contour and Blend dockers, blends along a path, Double arc and Unconstrained envelopes, extrusion lighting and bevels, and mesh fills on text |
 | Connector, Edit Anchor | Connector tool (Connector flyout): drag from one object to another to join them with a line; each end goes on the anchor within reach of the pointer, else on the nearest anchor of the object under it, else stays free where it is dropped. Every object has an anchor at the middle of each side, on its outline. The line is routed again whenever what it joins moves, scales or turns, and a free end moves with the connector. The property bar picks Straight, Right-angle (level and upright runs only, 10 pt straight out of each anchor before turning) or Rounded right-angle (Corner radius, 10 pt to start) for new connectors and the selected one; a click on a connector selects it, and dragging an end of the selected connector moves it to another anchor or leaves it free. Connectors in groups follow too, and copies keep their connectors (in groups as well) on the objects copied with them; an end on an object that was not copied, or one deleted, comes free where it was. Convert to Curves, Combine, Join Curves and the brushes make a connector a plain curve. Edit Anchor tool: click an object to show its anchors; drag one along the outline (the connectors on it follow); double-click the outline to add an anchor; double-click an anchor, Delete or the property bar's Delete anchor removes it, freeing the connectors on it; Anchor direction (Automatic, Right, Up, Left, Down) sets which way right-angle connectors leave it. Connectors and anchors are saved with the drawing and undoable, one step per drag. The 10 pt values are this app's choice. Not yet available: connectors routed around objects, anchors on a group's members, and connectors in PowerClip contents following their ends |
 | Artistic Media | Artistic Media tool (`I`, in the Paint Brush flyout): drag to draw a stroke whose width changes along it; how much the drawn line is smoothed is set on the property bar (Freehand smoothing). Preset strokes take one of five shapes (Even, Tapered both ends, Tapered start, Tapered end, Swelling) at the stroke width; Calligraphic strokes are drawn with a flat nib held at the Nib angle, wide where the line runs across the nib and thin (6 % of the width) where it runs along it. New strokes are filled black with no outline. With curves or shapes selected, the property bar puts its stroke on them, and Effects > Artistic Media picks the tool and puts the current stroke on the selected ones that have none; a line that gets a stroke is filled with its outline colour and loses its outline. The curve stays the stroke's control curve: the Shape tool edits its nodes and the stroke follows. A stroke is saved with the drawing, drawn on the canvas and in PNG and PDF, written to SVG as the closed curve it draws, and clicked anywhere on it. Break Apart (`Cmd+K`) splits it into the stroke as a closed curve and its control curve on top (outlined, unfilled); Convert to Curves (`Cmd+Q`) makes it the closed curve; Object > Clear Effect takes it off. Not yet available: Brush, Sprayer and Expression (pen pressure) strokes, preset libraries and the Artistic Media docker, and text, groups or PowerClips as control curves |
-| Files | New, Open, Save, Save As (`.vstudio`), unsaved-changes prompt on New/Open/close, `•` in the title when unsaved. Save as Template… saves the drawing under a name in the app's Templates folder (`~/Library/Application Support/Vector Studio/Templates`, `.vstemplate`), asking before replacing one; the drawing keeps its own file. New from Template… lists the saved templates (or Browse… for any template file) and starts a new, untitled drawing from the chosen one. Export For › Web… exports the current page as PNG (72 dpi, one pixel per point, transparent or white background) or SVG. Export For › Print-Ready PDF… exports every page as PDF with bleed (3 mm by default; artwork past the page edge shows up to it) and crop marks, in CMYK (to start) or RGB colours (see Colour management), and sets each page's trim and bleed boxes. The 72 dpi, 3 mm, and the marks' 6 pt gap and 18 pt length are this app's choice. Files dropped on the window from the Finder: the first drawing among them (`.vstudio`, `.cdr` or `.cmx`) opens, after asking to save changes, then SVG, PNG and JPEG files are imported into it; other files are refused with a message. Close (`Cmd+W`) and Close All ask to save changes, then start a new drawing (one drawing is open at a time). Revert asks, then reloads the saved file; it is available once a saved drawing has changes. Export: SVG (current page), PNG (current page, dpi, transparent or white), PDF (all pages). Import (`Cmd+I`), centred on the page, selected, and scaled down to fit when larger: SVG as editable curves (several shapes come in as a group; shapes, groups, solid and fountain fills, outlines, opacity and embedded PNG and JPEG bitmaps are kept; patterns become bitmap pattern fills, with a tile that is one PNG or JPEG image keeping its bytes and any other tile drawn at 300 dpi (at most 1024 pixels a side; a pattern's own fill opacity is not kept); text comes in as curves in the system's fonts; clipping, masks and filters are not yet); PNG and JPEG as bitmaps at 96 pixels per inch. Bitmaps keep the file's own bytes, move, scale, rotate and take transparency, and export to SVG, PNG and PDF. File > Document Properties…: title, subject, author, copyright, keywords and notes, saved in the drawing and undoable; all but the notes are written to exported SVG (title, description and Dublin Core metadata) and PDF (document information). File > Print… (`Cmd+P`): printer (the system default first), copies, and all pages, the current page or a range like `1-3, 5`; the pages go to the printer as a PDF through the system print queue (CUPS `lp`), with the page background when it is set to print. There is no print preview, scaling, tiling or colour separation |
+| Files | New, Open, Save, Save As (`.vstudio`), unsaved-changes prompt on New/Open/close, `•` in the title when unsaved. Save as Template… saves the drawing under a name in the app's Templates folder (`~/Library/Application Support/Vector-Studio/Templates` on macOS, `.vstemplate`), asking before replacing one; the drawing keeps its own file. New from Template… lists the saved templates (or Browse… for any template file) and starts a new, untitled drawing from the chosen one. Export For › Web… exports the current page as PNG (72 dpi, one pixel per point, transparent or white background) or SVG. Export For › Print-Ready PDF… exports every page as PDF with bleed (3 mm by default; artwork past the page edge shows up to it) and crop marks, in CMYK (to start) or RGB colours (see Colour management), and sets each page's trim and bleed boxes. The 72 dpi, 3 mm, and the marks' 6 pt gap and 18 pt length are this app's choice. Files dropped on the window from the Finder: the first drawing among them (`.vstudio`, `.cdr` or `.cmx`) opens, after asking to save changes, then SVG, PNG and JPEG files are imported into it; other files are refused with a message. Close (`Cmd+W`) and Close All ask to save changes, then start a new drawing (one drawing is open at a time). Revert asks, then reloads the saved file; it is available once a saved drawing has changes. Export: SVG (current page), PNG (current page, dpi, transparent or white), PDF (all pages). Import (`Cmd+I`), centred on the page, selected, and scaled down to fit when larger: SVG as editable curves (several shapes come in as a group; shapes, groups, solid and fountain fills, outlines, opacity and embedded PNG and JPEG bitmaps are kept; patterns become bitmap pattern fills, with a tile that is one PNG or JPEG image keeping its bytes and any other tile drawn at 300 dpi (at most 1024 pixels a side; a pattern's own fill opacity is not kept); text comes in as curves in the system's fonts; clipping, masks and filters are not yet); PNG and JPEG as bitmaps at 96 pixels per inch. Bitmaps keep the file's own bytes, move, scale, rotate and take transparency, and export to SVG, PNG and PDF. File > Document Properties…: title, subject, author, copyright, keywords and notes, saved in the drawing and undoable; all but the notes are written to exported SVG (title, description and Dublin Core metadata) and PDF (document information). File > Print… (`Cmd+P`): printer (the system default first), copies, and all pages, the current page or a range like `1-3, 5`; the pages go to the printer as a PDF through the system print queue (CUPS `lp`), with the page background when it is set to print. There is no print preview, scaling, tiling or colour separation |
 | CorelDRAW files | File > Open reads CorelDRAW (`.cdr`) and Corel Presentation Exchange (`.cmx`) files through libcdr, as do `vector-studio <file.cdr>` and dropping the file on the window. Each page of the file becomes a page of its size; its shapes, groups, solid and fountain fills, outlines and bitmaps come in as editable objects in their places, and text comes in as curves. The drawing is named after the file but not tied to it: Save asks where to keep it as a Vector Studio drawing, and the CorelDRAW file is never written. File > Import (`Cmd+I`) takes a CorelDRAW file's first page with anything on it, as one group like an SVG file. The 337 `.cdr` and `.cmx` files that come with CorelDRAW 2026 (`.cdr` format versions 15 to 26) all open without errors; the tests' own files are version 13. Pattern fills that libcdr passes on (it gives each tile as a bitmap) come in as bitmap pattern fills, as in the SVG import. Not yet available: paragraph text wrapped in its frame (libcdr gives it as one line), text that stays editable, layers (a page's objects go on its one layer), CorelDRAW templates (`.cdt`), and saving to `.cdr` |
 | Print Merge | File > Print Merge opens the Print Merge window. Import Data… reads a CSV (comma or semicolon) or tab-separated text file: the first row names the fields and each later row is a record; quoted values may hold separators, line breaks and quotes. The window lists the fields with one record's values (Previous and Next step through them). Click a field to put it, as «Name», at the caret of the text being typed, or else on the page as new artistic text, centred and selected. Merge to New Document asks to save the drawing, then opens an untitled, unsaved drawing with a copy of every page for each record and the fields filled in from it (in groups and PowerClips too; a symbol instance whose text is filled becomes a plain group; a «Name» that is not a field stays as it is). Print… opens the Print window for those merged pages. The data is saved with the drawing, Remove Data takes it off, and both are undoable. Not yet available: Excel files, choosing which records to merge, previewing a record on the page |
 
 ## Tests
 
-`cargo test --workspace` runs about 530 tests. The 204 end-to-end tests drive the whole app through its window on a real GPU. Every feature and change ships with one. See [TESTING.md](TESTING.md).
+`cargo test --workspace` runs about 550 tests. The 209 end-to-end tests drive the whole app through its window on a real GPU. Every feature and change ships with one. See [TESTING.md](TESTING.md).
 
 ## Shortcuts
 
