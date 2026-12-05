@@ -45,5 +45,6 @@ pub mod titlebar;
 pub mod toolbox;
 pub mod tools;
 pub mod trace_menu;
+pub mod updater;
 
 pub use app::{Startup, VectorStudioApp};

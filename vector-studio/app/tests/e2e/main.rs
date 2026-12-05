@@ -3,6 +3,7 @@
 
 mod support;
 mod about;
+mod updates;
 mod bitmaps;
 mod brushes;
 mod codes;

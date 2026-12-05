@@ -14,6 +14,7 @@ use vector_studio::app::AppState;
 use vector_studio::files::{Dialogs, Unsaved};
 use vector_studio::paste_special::ClipboardText;
 use vector_studio::printing::{PrintJob, Printing};
+use vector_studio::updater::{UpdateEvent, Updater};
 use vector_studio::{Startup, VectorStudioApp};
 use vs_core::kurbo::{Point, Rect};
 use vs_core::{Document, Object, ObjectId};
@@ -38,6 +39,20 @@ pub struct Script {
     /// The file types each open dialog offered, in order.
     pub offered: Vec<Vec<String>>,
     pub errors: Vec<String>,
+    pub updates: UpdateScript,
+}
+
+/// What the scripted updater does, and what it was asked.
+#[derive(Default)]
+pub struct UpdateScript {
+    /// Whether this copy counts as installed; a copy that was not cannot update.
+    pub installed: bool,
+    /// What each check finds, in order. With none left, a check stays running.
+    pub results: VecDeque<UpdateEvent>,
+    /// How many checks were started.
+    pub checks: usize,
+    /// Each install asked for: whether the app was to open again afterwards.
+    pub applied: Vec<bool>,
 }
 
 struct ScriptedDialogs(Rc<RefCell<Script>>);
@@ -97,6 +112,36 @@ impl ClipboardText for ScriptedClipboard {
     }
 }
 
+struct ScriptedUpdater {
+    script: Rc<RefCell<Script>>,
+    checking: bool,
+}
+
+impl Updater for ScriptedUpdater {
+    fn can_update(&self) -> bool {
+        self.script.borrow().updates.installed
+    }
+
+    fn start_check(&mut self, _ctx: &egui::Context) {
+        self.script.borrow_mut().updates.checks += 1;
+        self.checking = true;
+    }
+
+    fn poll(&mut self) -> Option<UpdateEvent> {
+        if !self.checking {
+            return None;
+        }
+        let event = self.script.borrow_mut().updates.results.pop_front()?;
+        self.checking = false;
+        Some(event)
+    }
+
+    fn apply_after_exit(&mut self, restart: bool) -> Result<(), String> {
+        self.script.borrow_mut().updates.applied.push(restart);
+        Ok(())
+    }
+}
+
 /// A file dropped on the window.
 #[derive(Debug)]
 struct Dropped(PathBuf);
@@ -134,6 +179,9 @@ impl E2e {
         h.state_mut().state_mut().dialogs = Box::new(ScriptedDialogs(script.clone()));
         h.state_mut().state_mut().printing = Box::new(ScriptedPrinting(script.clone()));
         h.state_mut().state_mut().clipboard_source = Box::new(ScriptedClipboard(script.clone()));
+        h.state_mut().state_mut().updater = Box::new(ScriptedUpdater { script: script.clone(), checking: false });
+        // The first frame ran with the real updater: start over, launch check included.
+        h.state_mut().state_mut().update = Default::default();
         // Never the real Templates folder: one of its own for each app under test.
         static APPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = APPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -143,6 +191,35 @@ impl E2e {
         let mut app = Self { h, script, mods: Modifiers::NONE };
         app.run();
         app
+    }
+
+    /// An installed copy whose update checks find `results`, in order. The launch check
+    /// runs on the first frame, as when the app opens.
+    pub fn installed(results: impl IntoIterator<Item = UpdateEvent>) -> Self {
+        Self::installed_with(results, |_| {})
+    }
+
+    /// As [`E2e::installed`], with `prepare` changing the app before its first frame
+    /// (saved preferences, say).
+    pub fn installed_with(results: impl IntoIterator<Item = UpdateEvent>, prepare: impl FnOnce(&mut AppState)) -> Self {
+        let mut app = Self::new();
+        {
+            let mut s = app.script.borrow_mut();
+            s.updates.installed = true;
+            s.updates.results.extend(results);
+        }
+        let state = app.h.state_mut().state_mut();
+        state.update = Default::default();
+        prepare(state);
+        app.run();
+        app
+    }
+
+    /// Ask the window to close, as its close button or Quit does.
+    pub fn close_window(&mut self) {
+        let root = self.h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).expect("the root viewport");
+        root.events.push(egui::ViewportEvent::Close);
+        self.run();
     }
 
     pub fn run(&mut self) {

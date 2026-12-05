@@ -46,6 +46,8 @@ pub struct Prefs {
     pub dynamic_guides: bool,
     /// The Color Proof Settings docker.
     pub proof: vs_core::ProofSettings,
+    /// Help > Check for Updates Automatically: look for an update at launch.
+    pub check_updates: bool,
 }
 
 impl Default for Prefs {
@@ -69,6 +71,7 @@ impl Default for Prefs {
             show_nonprinting: false,
             dynamic_guides: false,
             proof: vs_core::ProofSettings::default(),
+            check_updates: true,
         }
     }
 }
@@ -129,6 +132,9 @@ pub struct AppState {
     pub find: crate::find_ui::FindState,
     /// The system clipboard, for Paste Special; tests swap in a scripted one.
     pub clipboard_source: Box<dyn crate::paste_special::ClipboardText>,
+    /// Looks for and installs updates; tests swap in a scripted one.
+    pub updater: Box<dyn crate::updater::Updater>,
+    pub update: crate::updater::UpdateState,
     pub paste_special: Option<crate::paste_special::PasteSpecialDialog>,
     /// The text object and its words in the open Edit Text window.
     pub edit_text: Option<(ObjectId, String)>,
@@ -292,6 +298,8 @@ impl AppState {
             canvas_rect: egui::Rect::NOTHING,
             dialogs: Box::new(files::NativeDialogs),
             printing: Box::new(crate::printing::SystemPrinting),
+            updater: Box::new(crate::updater::VelopackUpdater::new()),
+            update: Default::default(),
             print: Default::default(),
             find: Default::default(),
             edit_text: None,
@@ -520,6 +528,8 @@ impl VectorStudioApp {
             Command::TogglePalette => (true, Some(state.prefs.show_palette)),
             Command::ToggleDocker(kind) => (true, Some(state.dockers.is_shown(kind))),
             Command::ToggleDockers => (true, Some(state.dockers.has_content())),
+            Command::CheckForUpdates => (state.updater.can_update(), None),
+            Command::ToggleCheckUpdates => (state.updater.can_update(), Some(state.prefs.check_updates)),
             Command::Undo => (state.history.can_undo(), None),
             Command::Redo => (state.history.can_redo(), None),
             Command::Paste => (!state.clipboard.is_empty(), None),
@@ -1213,7 +1223,9 @@ impl VectorStudioApp {
             }
             Command::ResetWorkspace => {
                 s.dockers = DockerHost::default();
-                s.prefs = Prefs::default();
+                // A setting, not part of the workspace: it stays as it was.
+                let check_updates = s.prefs.check_updates;
+                s.prefs = Prefs { check_updates, ..Prefs::default() };
                 s.toolbox = ToolboxState::default();
                 Ok(())
             }
@@ -1221,6 +1233,14 @@ impl VectorStudioApp {
                 let _: () = s.show_about = true;
                 Ok(())
             },
+            Command::CheckForUpdates => {
+                crate::updater::check_now(s, ctx);
+                Ok(())
+            }
+            Command::ToggleCheckUpdates => {
+                s.prefs.check_updates = !s.prefs.check_updates;
+                Ok(())
+            }
         };
         if let Err(err) = result {
             log::warn!("{cmd:?}: {err}");
@@ -1407,10 +1427,16 @@ impl VectorStudioApp {
             s.window_title = title;
         }
 
-        if ctx.input(|i| i.viewport().close_requested()) && !s.close_confirmed {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        // Closing the window, Quit, or Restart to update: the same unsaved-changes questions.
+        let restart = std::mem::take(&mut s.update.restart_requested);
+        let close = ctx.input(|i| i.viewport().close_requested());
+        if (close || restart) && !s.close_confirmed {
+            if close {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
             if files::confirm_discard(s) {
                 s.close_confirmed = true;
+                crate::updater::before_exit(s, restart);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -1586,6 +1612,7 @@ impl eframe::App for VectorStudioApp {
         crate::insert_codes::barcode_window(&ctx, &mut self.state);
         crate::templates::new_window(&ctx, &mut self.state);
         crate::edit_tools::copy_properties_window(&ctx, &mut self.state);
+        crate::updater::frame(&ctx, &mut self.state);
         self.settle(&ctx);
 
         #[cfg(target_os = "macos")]
