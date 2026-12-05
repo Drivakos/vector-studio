@@ -75,7 +75,12 @@ fn check_for_updates_shows_what_each_check_found() {
     app.menu(&CHECK);
     assert!(app.exists("Checking for updates…"));
     assert_eq!(app.script.borrow().updates.checks, 3);
-    // ...and finds an update.
+    // ...finds an update and downloads it...
+    app.script.borrow_mut().updates.results.push_back(UpdateEvent::Downloading { version: "9.9.9".to_owned() });
+    app.run();
+    assert!(app.exists("Downloading Vector Studio 9.9.9…"));
+    assert!(!app.exists("Restart to update"), "not before the download is done");
+    // ...which finishes.
     app.script.borrow_mut().updates.results.push_back(ready("9.9.9"));
     app.run();
     assert!(app.exists("Vector Studio 9.9.9 is ready to install."));
@@ -115,4 +120,42 @@ fn a_copy_that_was_not_installed_cannot_update() {
     let mut app = E2e::installed([]);
     assert!(app.menu_enabled(&CHECK));
     assert!(app.menu_enabled(&AUTOMATIC));
+}
+
+#[test]
+fn a_failed_restart_says_why_and_keeps_the_app_open() {
+    let mut app = E2e::installed([ready("9.9.9")]);
+    app.script.borrow_mut().updates.apply_error = Some("the disk is full".to_owned());
+
+    app.click("Restart to update");
+    assert_eq!(app.script.borrow().errors, ["Could not install the update: the disk is full"]);
+    assert!(app.exists("Restart to update"), "still open, with the update still waiting");
+
+    // Quitting tries again, quietly, and closes whatever happens.
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [true, false]);
+    assert_eq!(app.script.borrow().errors.len(), 1, "no message on the way out");
+}
+
+#[test]
+fn an_update_downloaded_during_full_screen_preview_installs_on_quit() {
+    // The launch check is still running when the preview starts.
+    let mut app = E2e::installed([]);
+    app.menu(&["View", "Full-Screen Preview"]);
+    assert!(app.state().preview.is_some());
+
+    app.script.borrow_mut().updates.results.push_back(ready("9.9.9"));
+    app.run();
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [false]);
+}
+
+#[test]
+fn a_download_that_finishes_as_the_app_quits_still_installs() {
+    let mut app = E2e::installed([]);
+    // Both news arrive at once, in the frame that handles the close.
+    let downloading = UpdateEvent::Downloading { version: "9.9.9".to_owned() };
+    app.script.borrow_mut().updates.results.extend([downloading, ready("9.9.9")]);
+    app.close_window();
+    assert_eq!(app.script.borrow().updates.applied, [false]);
 }
