@@ -22,4 +22,4 @@ Native vector illustration app in Rust (egui + Vello). macOS is the main platfor
 
 ## Releases
 
-A pushed tag `vX.Y.Z` publishes a GitHub release with every platform's installers, update packages and update feeds. The tag must equal `version` in `[workspace.package]` of `vector-studio/Cargo.toml`, or the package jobs fail and nothing is published. Bump the version in a pull request first, then tag the merge commit on `main`. Only tag or push a tag when the user asks.
+A pushed tag `vX.Y.Z` publishes a GitHub release with every platform's installers, update packages and update feeds. The tag must equal `version` in `[workspace.package]` of `vector-studio/Cargo.toml`, or the package jobs fail and nothing is published. Bump the version in a pull request first, then tag the merge commit on `main`. Installed copies update themselves from these releases (`app/src/updater.rs`), so a published release reaches every installed copy at its next launch. Only tag or push a tag when the user asks.

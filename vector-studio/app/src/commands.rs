@@ -186,6 +186,8 @@ pub enum Command {
     ToggleDockers,
     ResetWorkspace,
     About,
+    CheckForUpdates,
+    ToggleCheckUpdates,
 }
 
 impl Command {
@@ -387,6 +389,8 @@ impl Command {
             "window.show_dockers" => ToggleDockers,
             "window.reset_workspace" => ResetWorkspace,
             "help.about" => About,
+            "help.check_updates" => CheckForUpdates,
+            "help.check_updates_automatically" => ToggleCheckUpdates,
             _ => return None,
         })
     }
@@ -589,6 +593,8 @@ impl Command {
         Command::ToggleDockers,
         Command::ResetWorkspace,
         Command::About,
+        Command::CheckForUpdates,
+        Command::ToggleCheckUpdates,
     ];
 }
 

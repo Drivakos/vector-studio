@@ -169,14 +169,27 @@ pub fn titlebar_ui(ui: &mut egui::Ui, state: &mut AppState, out: &mut Vec<Comman
     };
     let title_color = if focused { theme::TEXT } else { theme::TEXT_DISABLED };
     let title = painter.text(pos2(rect.min.x + TITLE_X, rect.min.y + 15.0), Align2::LEFT_CENTER, &name, FontId::proportional(14.0), title_color);
+    let mut title_end = title.max.x;
     if state.history.is_dirty() {
-        painter.text(
+        let edited = painter.text(
             pos2(title.max.x + 6.0, rect.min.y + 15.0),
             Align2::LEFT_CENTER,
             "— Edited",
             FontId::proportional(13.0),
             theme::TEXT_DIM,
         );
+        title_end = edited.max.x;
+    }
+
+    // A downloaded update: install it now instead of when the app quits.
+    if let Some(version) = state.update.ready.clone() {
+        let label = egui::RichText::new("Restart to update").size(12.0).color(egui::Color32::WHITE);
+        let button = egui::Button::new(label).fill(theme::ACCENT).corner_radius(10.0);
+        let at = Rect::from_min_size(pos2(title_end + 12.0, rect.min.y + 5.0), vec2(120.0, 20.0));
+        let resp = ui.put(at, button).on_hover_text(format!("Install Vector Studio {version} and open it again"));
+        if resp.clicked() {
+            state.update.restart_requested = true;
+        }
     }
 
     // Dockers toggle at the right edge (Show/Hide Inspector in the reference app).

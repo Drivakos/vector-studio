@@ -324,6 +324,9 @@
       "label": "Help",
       "role": "help",
       "items": [
+        { "cmd": "help.check_updates", "label": "Check for Updates…" },
+        { "cmd": "help.check_updates_automatically", "label": "Check for Updates Automatically", "checkable": true },
+        "-",
         { "cmd": "help.about", "label": "About Vector Studio" }
       ]
     }

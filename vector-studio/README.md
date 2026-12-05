@@ -16,6 +16,8 @@ Each [release](https://github.com/Drivakos/vector-studio/releases) has an instal
 
 The other files in a release (`*.nupkg`, `releases.*.json`, `assets.*.json`, `RELEASES*`) are the update packages and update feeds for installed copies.
 
+Installed copies update themselves from the releases here. At launch the app looks for a newer version and downloads it in the background; it installs when you quit, or at once with Restart to update in the title bar (unsaved drawings are asked about first). Help > Check for Updates… looks now, and Help > Check for Updates Automatically turns the launch check off. A build run with `cargo run` does not update: both Help items are unavailable.
+
 The downloads are not signed with a Developer ID or code-signing certificate yet. On macOS the installer is blocked the first time: open System Settings > Privacy & Security and choose Open Anyway. On Windows, SmartScreen asks before the first run.
 
 ## Run from source
