@@ -63,7 +63,7 @@ CI builds and lints every target on Linux and runs the unit tests; the end-to-en
 CI publishes a release when a version tag is pushed:
 
 1. On a branch, set `version` in `[workspace.package]` of `Cargo.toml` to the new version (`0.2.0`), and merge it into `main` through a pull request.
-2. Tag that commit on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Switch to `main`, update it, then tag the merge commit and push the tag: `git checkout main && git pull --ff-only && git tag v0.2.0 && git push origin v0.2.0`.
 3. CI runs the tests on macOS, Windows and Linux, builds the three downloads, and publishes the release with notes generated from the merged pull requests. A tag that does not match the version in `Cargo.toml` fails the build and publishes nothing.
 
 Packaging lives in `.github/scripts/`: `package-macos.sh` builds the `.app` and copies the Homebrew libraries libcdr needs into `Contents/Frameworks`; `package-linux.sh` copies them into `lib/`. Pull requests from `ci/` branches build the downloads too, without publishing, so packaging changes are checked before they merge.
