@@ -9,6 +9,7 @@ fn main() -> eframe::Result {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_title("Vector Studio")
+            .with_icon(vector_studio::icon::window_icon())
             // The app draws its own title bar and toolbar, as the reference app's unified
             // toolbar does: content runs under a transparent title bar.
             .with_fullsize_content_view(true)

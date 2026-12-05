@@ -4,6 +4,7 @@
 # is copied into Contents/Frameworks and relinked there, so the app runs without Homebrew.
 #
 # Usage: package-macos.sh <binary> <version> <out.zip>
+# The icon is vector-studio/app/assets/icon/AppIcon.icns, found from this script's folder.
 # The binary must be linked with -headerpad_max_install_names so its load paths can be rewritten.
 set -euo pipefail
 
@@ -11,8 +12,9 @@ bin=$1 version=$2 out=$3
 work=$(mktemp -d)
 app="$work/Vector Studio.app"
 frameworks="$app/Contents/Frameworks"
-mkdir -p "$app/Contents/MacOS" "$frameworks"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$frameworks"
 cp "$bin" "$app/Contents/MacOS/vector-studio"
+cp "$(dirname "$0")/../../vector-studio/app/assets/icon/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,6 +25,7 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key><string>Vector Studio</string>
   <key>CFBundleIdentifier</key><string>io.github.drivakos.vector-studio</string>
   <key>CFBundleExecutable</key><string>vector-studio</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

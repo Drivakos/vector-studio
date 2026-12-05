@@ -4,6 +4,7 @@
 # The C and C++ runtimes and the window-system libraries come from the user's system.
 #
 # Usage: package-linux.sh <binary> <out.tar.gz>
+# The icon goes in as vector-studio.png, from vector-studio/app/assets/icon/png/.
 set -euo pipefail
 
 bin=$1 out=$2
@@ -11,6 +12,7 @@ work=$(mktemp -d)
 dir="$work/vector-studio"
 mkdir -p "$dir/lib"
 cp "$bin" "$dir/vector-studio"
+cp "$(dirname "$0")/../../vector-studio/app/assets/icon/png/vector-studio-256.png" "$dir/vector-studio.png"
 
 ldd "$bin" | awk '/=> \// {print $3}' | grep -E '/lib(cdr|revenge|icu|lcms2)[^/]*$' | while read -r lib; do
   cp -L "$lib" "$dir/lib/"
