@@ -4755,7 +4755,7 @@ dependencies = [
 
 [[package]]
 name = "vector-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "eframe",
@@ -4896,7 +4896,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vs-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "epaint_default_fonts",
@@ -4912,7 +4912,7 @@ dependencies = [
 
 [[package]]
 name = "vs-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "cc",
@@ -4926,7 +4926,7 @@ dependencies = [
 
 [[package]]
 name = "vs-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "kurbo",
